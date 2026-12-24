@@ -289,13 +289,12 @@ index 41e9741..dc45662 100644
              mutableStateOf(false)
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
-index 0000000..65edf52
+index 0000000..f458551
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,417 @@
 +package com.github.musicyou.ui.screens.player
 +
-+import androidx.annotation.OptIn
 +import androidx.compose.animation.AnimatedContent
 +import androidx.compose.animation.AnimatedContentTransitionScope
 +import androidx.compose.animation.ContentTransform
@@ -447,7 +446,7 @@ index 0000000..65edf52
 +    var mediaItem by remember { mutableStateOf(player.currentMediaItem, neverEqualPolicy()) }
 +    var playing by remember { mutableStateOf(player.shouldBePlaying) }
 +    var state by remember { mutableStateOf(player.playbackState) }
-+    var error by remember { mutableStateOf(player.playerError) }
++    var error by remember { mutableStateOf<PlaybackException?>(player.playerError) }
 +    player.DisposableListener {
 +        object : Player.Listener {
 +            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
