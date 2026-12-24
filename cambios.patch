@@ -98,6 +98,30 @@ index 713b31b..14b67f3 100644
          android:supportsRtl="true"
          android:theme="@style/Theme.App.Starting"
          tools:targetApi="35">
+diff --git a/app/src/main/kotlin/com/github/musicyou/MainActivity.kt b/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
+index 099e70b..20a4aef 100644
+--- a/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
++++ b/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
+@@ -8,6 +8,7 @@ import android.os.Bundle
+ import android.os.IBinder
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
++import androidx.activity.SystemBarStyle
+ import androidx.activity.enableEdgeToEdge
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.slideInVertically
+@@ -85,7 +86,10 @@ class MainActivity : ComponentActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         installSplashScreen()
+         super.onCreate(savedInstanceState)
+-        enableEdgeToEdge()
++        enableEdgeToEdge(
++            statusBarStyle = SystemBarStyle.dark(0),
++            navigationBarStyle = SystemBarStyle.dark(0)
++        )
+ 
+         val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
+         data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 index d5ea2bb..9e3725c 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
@@ -263,18 +287,478 @@ index 41e9741..dc45662 100644
  
          var isEditing by remember(mediaId, isShowingSynchronizedLyrics) {
              mutableStateOf(false)
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
+new file mode 100644
+index 0000000..65edf52
+--- /dev/null
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
+@@ -0,0 +1,418 @@
++package com.github.musicyou.ui.screens.player
++
++import androidx.annotation.OptIn
++import androidx.compose.animation.AnimatedContent
++import androidx.compose.animation.AnimatedContentTransitionScope
++import androidx.compose.animation.ContentTransform
++import androidx.compose.animation.SizeTransform
++import androidx.compose.animation.core.LinearEasing
++import androidx.compose.animation.core.animateDp
++import androidx.compose.animation.core.animateDpAsState
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.tween
++import androidx.compose.animation.core.updateTransition
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.scaleIn
++import androidx.compose.animation.scaleOut
++import androidx.compose.foundation.background
++import androidx.compose.foundation.basicMarquee
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.gestures.detectVerticalDragGestures
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.BoxScope
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.WindowInsetsSides
++import androidx.compose.foundation.layout.aspectRatio
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.navigationBars
++import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
++import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
++import androidx.compose.material.icons.filled.FastForward
++import androidx.compose.material.icons.filled.FastRewind
++import androidx.compose.material.icons.filled.Favorite
++import androidx.compose.material.icons.filled.Pause
++import androidx.compose.material.icons.filled.PlayArrow
++import androidx.compose.material.icons.filled.Replay
++import androidx.compose.material.icons.filled.Timer
++import androidx.compose.material.icons.outlined.ChatBubbleOutline
++import androidx.compose.material.icons.outlined.FavoriteBorder
++import androidx.compose.material.icons.outlined.MoreHoriz
++import androidx.compose.material.icons.outlined.Repeat
++import androidx.compose.material.icons.outlined.RepeatOne
++import androidx.compose.material.icons.outlined.SkipNext
++import androidx.compose.material.icons.outlined.SkipPrevious
++import androidx.compose.material.icons.outlined.Timer
++import androidx.compose.material3.BottomSheetDefaults
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.FilledIconButton
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.rememberModalBottomSheetState
++import androidx.compose.material3.surfaceColorAtElevation
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.neverEqualPolicy
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.blur
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalConfiguration
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.media3.common.C
++import androidx.media3.common.MediaItem
++import androidx.media3.common.PlaybackException
++import androidx.media3.common.Player
++import androidx.media3.common.util.UnstableApi
++import coil3.compose.AsyncImage
++import com.github.innertube.Innertube
++import com.github.innertube.models.NavigationEndpoint
++import com.github.innertube.requests.visitorData
++import com.github.musicyou.LocalPlayerServiceBinder
++import com.github.musicyou.R
++import com.github.musicyou.database
++import com.github.musicyou.models.LocalMenuState
++import com.github.musicyou.models.Song
++import com.github.musicyou.service.UnplayableException
++import com.github.musicyou.service.VideoIdMismatchException
++import com.github.musicyou.ui.components.BaseMediaItemMenu
++import com.github.musicyou.ui.components.SeekBar
++import com.github.musicyou.ui.components.TooltipIconButton
++import com.github.musicyou.ui.styling.Dimensions
++import com.github.musicyou.ui.styling.px
++import com.github.musicyou.utils.DisposableListener
++import com.github.musicyou.utils.currentWindow
++import com.github.musicyou.utils.forceSeekToNext
++import com.github.musicyou.utils.forceSeekToPrevious
++import com.github.musicyou.utils.formatAsDuration
++import com.github.musicyou.utils.isLandscape
++import com.github.musicyou.utils.playerGesturesEnabledKey
++import com.github.musicyou.utils.positionAndDurationState
++import com.github.musicyou.utils.rememberPreference
++import com.github.musicyou.utils.seamlessPlay
++import com.github.musicyou.utils.shouldBePlaying
++import com.github.musicyou.utils.thumbnail
++import com.github.musicyou.utils.trackLoopEnabledKey
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
++import me.saket.swipe.SwipeAction
++import me.saket.swipe.SwipeableActionsBox
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun ModernPlayer(
++    onGoToAlbum: (String) -> Unit,
++    onGoToArtist: (String) -> Unit
++) {
++    val menuState = LocalMenuState.current
++    val binder = LocalPlayerServiceBinder.current
++    val player = binder?.player ?: return
++
++    var mediaItem by remember { mutableStateOf(player.currentMediaItem, neverEqualPolicy()) }
++    var playing by remember { mutableStateOf(player.shouldBePlaying) }
++    var state by remember { mutableStateOf(player.playbackState) }
++    var error by remember { mutableStateOf(player.playerError) }
++    player.DisposableListener {
++        object : Player.Listener {
++            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
++                mediaItem = item
++            }
++
++            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
++                playing = player.shouldBePlaying
++            }
++
++            override fun onPlaybackStateChanged(playbackState: Int) {
++                state = playbackState
++                playing = player.shouldBePlaying
++                error = player.playerError
++            }
++
++            override fun onPlayerError(playbackException: PlaybackException) {
++                error = playbackException
++            }
++        }
++    }
++
++    val item = mediaItem ?: return
++    val id = item.mediaId
++    val time by player.positionAndDurationState()
++    val (position, duration) = time
++    var scrubbing by remember(id) { mutableStateOf<Long?>(null) }
++    var likedAt by remember(id) { mutableStateOf<Long?>(null) }
++    var repeat by rememberPreference(trackLoopEnabledKey, defaultValue = false)
++    var showLyrics by rememberSaveable { mutableStateOf(false) }
++    var showQueue by rememberSaveable { mutableStateOf(false) }
++    val artwork = item.mediaMetadata.artworkUri
++
++    LaunchedEffect(id) {
++        database.likedAt(id).distinctUntilChanged().collect { likedAt = it }
++    }
++
++    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
++        AsyncImage(
++            model = artwork.thumbnail(200),
++            contentDescription = null,
++            contentScale = ContentScale.Crop,
++            modifier = Modifier.fillMaxSize().blur(90.dp).alpha(0.45f)
++        )
++
++        Column(
++            horizontalAlignment = Alignment.CenterHorizontally,
++            modifier = Modifier
++                .fillMaxSize()
++                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
++                .padding(top = 56.dp, start = 30.dp, end = 30.dp, bottom = 12.dp)
++        ) {
++            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
++                AsyncImage(
++                    model = artwork.thumbnail(360.dp.px),
++                    contentDescription = null,
++                    contentScale = ContentScale.Crop,
++                    modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp))
++                )
++            }
++
++            Spacer(Modifier.height(24.dp))
++
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Column(modifier = Modifier.weight(1f)) {
++                    Text(
++                        text = item.mediaMetadata.title?.toString().orEmpty(),
++                        color = Color.White,
++                        style = MaterialTheme.typography.headlineSmall,
++                        fontWeight = FontWeight.Bold,
++                        maxLines = 1,
++                        modifier = Modifier.basicMarquee()
++                    )
++                    Text(
++                        text = item.mediaMetadata.artist?.toString().orEmpty(),
++                        color = Color.White.copy(alpha = 0.7f),
++                        style = MaterialTheme.typography.titleMedium,
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis
++                    )
++                }
++                Spacer(Modifier.width(8.dp))
++                CircleButton(
++                    if (likedAt == null) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite
++                ) {
++                    val like = if (likedAt == null) System.currentTimeMillis() else null
++                    database.query {
++                        if (database.like(id, like) == 0) database.insert(item, Song::toggleLike)
++                    }
++                }
++                Spacer(Modifier.width(10.dp))
++                CircleButton(Icons.Outlined.MoreHoriz) {
++                    menuState.display {
++                        BaseMediaItemMenu(
++                            onDismiss = menuState::hide,
++                            mediaItem = item,
++                            onStartRadio = {
++                                binder.stopRadio()
++                                player.seamlessPlay(item)
++                                binder.setupRadio(NavigationEndpoint.Endpoint.Watch(videoId = id))
++                            },
++                            onGoToAlbum = onGoToAlbum,
++                            onGoToArtist = onGoToArtist
++                        )
++                    }
++                }
++            }
++
++            Spacer(Modifier.height(28.dp))
++
++            SeekBar(
++                value = scrubbing ?: position,
++                minimumValue = 0,
++                maximumValue = duration,
++                onDragStart = { scrubbing = it },
++                onDrag = { delta ->
++                    scrubbing = if (duration != C.TIME_UNSET) {
++                        scrubbing?.plus(delta)?.coerceIn(0, duration)
++                    } else null
++                },
++                onDragEnd = {
++                    scrubbing?.let(player::seekTo)
++                    scrubbing = null
++                },
++                color = Color.White,
++                backgroundColor = Color.White.copy(alpha = 0.25f),
++                barHeight = 10.dp,
++                scrubberRadius = 0.dp,
++                shape = RoundedCornerShape(8.dp)
++            )
++
++            Row(
++                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
++                horizontalArrangement = Arrangement.SpaceBetween
++            ) {
++                val gray = Color.White.copy(alpha = 0.6f)
++                val style = MaterialTheme.typography.labelLarge
++                Text(formatAsDuration(scrubbing ?: position), color = gray, style = style)
++                Text(
++                    text = when {
++                        state == Player.STATE_BUFFERING -> "CARGANDO"
++                        playing -> "REPRODUCIENDO"
++                        else -> "EN PAUSA"
++                    },
++                    color = gray,
++                    style = style,
++                    letterSpacing = 2.sp
++                )
++                Text(
++                    text = if (duration != C.TIME_UNSET) formatAsDuration(duration) else "--:--",
++                    color = gray,
++                    style = style
++                )
++            }
++
++            Spacer(Modifier.height(32.dp))
++
++            Row(
++                modifier = Modifier.fillMaxWidth(),
++                horizontalArrangement = Arrangement.SpaceEvenly,
++                verticalAlignment = Alignment.CenterVertically
++            ) {
++                BigButton(Icons.Filled.FastRewind, 56) { player.forceSeekToPrevious() }
++                if (state == Player.STATE_BUFFERING && playing) {
++                    CircularProgressIndicator(
++                        color = Color.White,
++                        strokeWidth = 7.dp,
++                        modifier = Modifier.size(64.dp)
++                    )
++                } else {
++                    BigButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, 80) {
++                        if (playing) player.pause()
++                        else {
++                            if (player.playbackState == Player.STATE_IDLE) player.prepare()
++                            else if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
++                            player.play()
++                        }
++                    }
++                }
++                BigButton(Icons.Filled.FastForward, 56) { player.forceSeekToNext() }
++            }
++
++            Spacer(Modifier.height(40.dp))
++
++            Row(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .pointerInput(Unit) {
++                        detectVerticalDragGestures { _, amount -> if (amount < 0) showQueue = true }
++                    },
++                horizontalArrangement = Arrangement.SpaceEvenly
++            ) {
++                val dim = Color.White.copy(alpha = 0.7f)
++                IconButton(onClick = { showLyrics = true }) {
++                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = dim)
++                }
++                IconButton(onClick = { showQueue = true }) {
++                    Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = null, tint = dim)
++                }
++                IconButton(onClick = { repeat = !repeat }) {
++                    Icon(
++                        Icons.Outlined.Repeat,
++                        contentDescription = null,
++                        tint = if (repeat) Color(0xFF3D9BFF) else dim
++                    )
++                }
++            }
++        }
++
++        PlaybackError(error = error, onDismiss = {
++            error = null
++            player.prepare()
++        })
++    }
++
++    if (showLyrics) {
++        ModalBottomSheet(
++            onDismissRequest = { showLyrics = false },
++            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
++            containerColor = Color.Black
++        ) {
++            Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
++                Lyrics(
++                    mediaId = id,
++                    isDisplayed = true,
++                    onDismiss = {},
++                    size = LocalConfiguration.current.screenWidthDp.dp,
++                    mediaMetadataProvider = item::mediaMetadata,
++                    durationProvider = player::getDuration,
++                    ensureSongInserted = { database.insert(item) },
++                    fullScreenLyrics = true,
++                    toggleFullScreenLyrics = { showLyrics = false }
++                )
++            }
++        }
++    }
++
++    if (showQueue) {
++        ModalBottomSheet(
++            onDismissRequest = { showQueue = false },
++            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
++        ) {
++            Queue(onGoToAlbum = onGoToAlbum, onGoToArtist = onGoToArtist)
++        }
++    }
++}
++
++@Composable
++private fun CircleButton(icon: ImageVector, onClick: () -> Unit) {
++    IconButton(
++        onClick = onClick,
++        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
++    ) {
++        Icon(icon, contentDescription = null, tint = Color.White)
++    }
++}
++
++@Composable
++private fun BigButton(icon: ImageVector, size: Int, onClick: () -> Unit) {
++    IconButton(onClick = onClick, modifier = Modifier.size(size.dp)) {
++        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size.dp))
++    }
++}
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt
+index a712435..1802e7a 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt
+@@ -73,6 +73,11 @@ fun Player(
+     onGoToAlbum: (String) -> Unit,
+     onGoToArtist: (String) -> Unit
+ ) {
++    if (!isLandscape) {
++        ModernPlayer(onGoToAlbum = onGoToAlbum, onGoToArtist = onGoToArtist)
++        return
++    }
++
+     val menuState = LocalMenuState.current
+     val binder = LocalPlayerServiceBinder.current
+     binder?.player ?: return
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
-index b3cd9ea..30756b3 100644
+index b3cd9ea..c6a2e43 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  package com.github.musicyou.ui.screens.search
  
++import com.github.musicyou.ui.items.SongItem
 +import com.github.musicyou.ui.components.VoiceSearch
  import androidx.activity.compose.BackHandler
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Box
-@@ -120,6 +121,13 @@ fun SearchScreen(
+@@ -51,7 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import coil3.compose.AsyncImage
+ import com.github.innertube.Innertube
+-import com.github.innertube.requests.searchSuggestions
++import com.github.innertube.requests.searchPage
++import com.github.innertube.utils.from
+ import com.github.musicyou.LocalPlayerServiceBinder
+ import com.github.musicyou.database
+ import com.github.musicyou.enums.SongSortBy
+@@ -84,7 +87,7 @@ fun SearchScreen(
+     var searchText: String? by rememberSaveable { mutableStateOf(null) }
+     var history: List<SearchQuery> by remember { mutableStateOf(emptyList()) }
+     var librarySuggestion: Song? by remember { mutableStateOf(null) }
+-    var suggestionsResult: Result<List<String>?>? by remember { mutableStateOf(null) }
++    var songs: List<Innertube.SongItem> by remember { mutableStateOf(emptyList()) }
+ 
+     val binder = LocalPlayerServiceBinder.current
+     val menuState = LocalMenuState.current
+@@ -120,6 +123,13 @@ fun SearchScreen(
          )
      }
  
@@ -288,14 +772,129 @@ index b3cd9ea..30756b3 100644
      LaunchedEffect(textFieldState.text) {
          if (textFieldState.text.isNotEmpty()) {
              database.songs(SongSortBy.PlayTime, SortOrder.Descending).collect {
-@@ -143,7 +151,6 @@ fun SearchScreen(
+@@ -142,10 +152,13 @@ fun SearchScreen(
+     }
  
      LaunchedEffect(textFieldState.text) {
-         suggestionsResult = if (textFieldState.text.isNotEmpty()) {
+-        suggestionsResult = if (textFieldState.text.isNotEmpty()) {
 -            delay(duration = 200.milliseconds)
-             Innertube.searchSuggestions(input = "${textFieldState.text}")
-         } else null
+-            Innertube.searchSuggestions(input = "${textFieldState.text}")
+-        } else null
++        songs = if (textFieldState.text.isNotBlank()) {
++            Innertube.searchPage(
++                query = "${textFieldState.text}",
++                params = Innertube.SearchFilter.Song.value,
++                fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
++            )?.getOrNull()?.items?.distinctBy { it.key } ?: emptyList()
++        } else emptyList()
      }
+ 
+     Scaffold(
+@@ -275,50 +288,25 @@ fun SearchScreen(
+                         )
+                     }
+ 
+-                    suggestionsResult?.getOrNull()?.let { suggestions ->
+-                        items(items = suggestions) { suggestion ->
+-                            ListItem(
+-                                headlineContent = {
+-                                    Text(text = suggestion)
+-                                },
+-                                modifier = Modifier.clickable { onSearch(suggestion) },
+-                                leadingContent = {
+-                                    Icon(
+-                                        imageVector = Icons.Outlined.Search,
+-                                        contentDescription = null
++                    items(items = songs, key = { it.key }) { song ->
++                        SongItem(
++                            song = song,
++                            onClick = {
++                                binder?.stopRadio()
++                                binder?.player?.forcePlay(song.asMediaItem)
++                                binder?.setupRadio(song.info?.endpoint)
++                                pop()
++                            },
++                            onLongClick = {
++                                menuState.display {
++                                    NonQueuedMediaItemMenu(
++                                        onDismiss = menuState::hide,
++                                        mediaItem = song.asMediaItem,
++                                        onGoToAlbum = onAlbumClick
+                                     )
+-                                },
+-                                trailingContent = {
+-                                    IconButton(
+-                                        onClick = { textFieldState.setTextAndPlaceCursorAtEnd(text = suggestion) },
+-                                        modifier = Modifier.rotate(225F)
+-                                    ) {
+-                                        Icon(
+-                                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+-                                            contentDescription = null
+-                                        )
+-                                    }
+-                                },
+-                                colors = ListItemDefaults.colors(
+-                                    containerColor = SearchBarDefaults.colors().containerColor
+-                                )
+-                            )
+-                        }
+-                    } ?: suggestionsResult?.exceptionOrNull()?.let {
+-                        item {
+-                            Box(
+-                                modifier = Modifier.fillMaxSize()
+-                            ) {
+-                                Text(
+-                                    text = "An error has occurred.",
+-                                    style = MaterialTheme.typography.bodyLarge,
+-                                    textAlign = TextAlign.Center,
+-                                    modifier = Modifier
+-                                        .align(Alignment.Center)
+-                                        .alpha(Dimensions.mediumOpacity)
+-                                )
++                                }
+                             }
+-                        }
++                        )
+                     }
+                 }
+             }
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt b/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt
+index 3d75bd4..27dbb5a 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt
+@@ -1,5 +1,6 @@
+ package com.github.musicyou.ui.styling
+ 
++import androidx.compose.ui.graphics.Color
+ import android.os.Build
+ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.MaterialTheme
+@@ -88,7 +89,7 @@ private val darkScheme = darkColorScheme(
+ 
+ @Composable
+ fun AppTheme(
+-    darkTheme: Boolean = isSystemInDarkTheme(),
++    darkTheme: Boolean = true,
+     dynamicColor: Boolean = true,
+     content: @Composable () -> Unit
+ ) {
+@@ -103,7 +104,15 @@ fun AppTheme(
+     }
+ 
+     MaterialTheme(
+-        colorScheme = colorScheme,
++        colorScheme = colorScheme.copy(
++            background = Color.Black,
++            surface = Color.Black,
++            surfaceDim = Color.Black,
++            surfaceContainerLowest = Color.Black,
++            surfaceContainerLow = Color.Black,
++            surfaceContainer = Color.Black,
++            surfaceContainerHigh = Color.Black
++        ),
+         typography = Typography,
+         content = content
+     )
 diff --git a/app/src/main/res/drawable-nodpi/mt_icon.png b/app/src/main/res/drawable-nodpi/mt_icon.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..9bb67aae94920d27c1d7730846f6828fe92a8f78
