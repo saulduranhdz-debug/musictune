@@ -122,6 +122,72 @@ index 099e70b..20a4aef 100644
  
          val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
          data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
+diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
+index 9c1914a..3719fb4 100644
+--- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
++++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
+@@ -47,6 +47,7 @@ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.database.StandaloneDatabaseProvider
+ import androidx.media3.datasource.DataSource
+ import androidx.media3.datasource.DefaultHttpDataSource
++import androidx.media3.datasource.HttpDataSource
+ import androidx.media3.datasource.ResolvingDataSource
+ import androidx.media3.datasource.cache.Cache
+ import androidx.media3.datasource.cache.CacheDataSource
+@@ -140,6 +141,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+     private lateinit var mediaSession: MediaSession
+     private lateinit var cache: SimpleCache
+     private lateinit var player: ExoPlayer
++    private val ringBuffer = RingBuffer<Pair<String, Uri>?>(2) { null }
++    private var forbiddenMediaId: String? = null
++    private var forbiddenRetries = 0
++
++    // Si YouTube rechaza el enlace (403), pide uno nuevo y reintenta hasta 2 veces
++    override fun onPlayerError(error: PlaybackException) {
++        var cause: Throwable? = error.cause
++        while (cause != null && cause !is HttpDataSource.InvalidResponseCodeException) cause = cause.cause
++        if ((cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode != 403) return
++
++        val mediaId = player.currentMediaItem?.mediaId
++        if (mediaId != forbiddenMediaId) {
++            forbiddenMediaId = mediaId
++            forbiddenRetries = 0
++        }
++        if (forbiddenRetries++ < 2) {
++            ringBuffer.append(null)
++            ringBuffer.append(null)
++            player.prepare()
++        }
++    }
+ 
+     private val stateBuilder
+         get() = PlaybackState.Builder()
+@@ -808,14 +830,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+                 DefaultHttpDataSource.Factory()
+                     .setConnectTimeoutMs(16000)
+                     .setReadTimeoutMs(8000)
+-                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
++                    .setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+             )
+         }
+     }
+ 
+     private fun createDataSourceFactory(): DataSource.Factory {
+         val chunkLength = 512 * 1024L
+-        val ringBuffer = RingBuffer<Pair<String, Uri>?>(2) { null }
+ 
+         return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
+             val videoId = dataSpec.key ?: error("A key must be set")
+@@ -825,7 +846,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+             } else {
+                 when (videoId) {
+                     ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
++                        .subrange(dataSpec.uriPositionOffset, chunkLength)
+                     ringBuffer.getOrNull(1)?.first -> dataSpec.withUri(ringBuffer.getOrNull(1)!!.second)
++                        .subrange(dataSpec.uriPositionOffset, chunkLength)
+                     else -> {
+                         val urlResult = runBlocking(Dispatchers.IO) {
+                             Innertube.player(videoId = videoId)
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 index d5ea2bb..9e3725c 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
@@ -773,6 +839,38 @@ index a712435..1802e7a 100644
      val menuState = LocalMenuState.current
      val binder = LocalPlayerServiceBinder.current
      binder?.player ?: return
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
+index d64f45e..cfc73b8 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
+@@ -1,5 +1,7 @@
+ package com.github.musicyou.ui.screens.player
+ 
++import androidx.compose.ui.graphics.RectangleShape
++import androidx.compose.material3.BottomSheetDefaults
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.foundation.layout.Box
+@@ -91,7 +93,10 @@ fun PlayerScaffold(
+             scaffoldState = scaffoldState,
+             sheetPeekHeight = 76.dp + 16.dp + scaffoldPadding.calculateBottomPadding(),
+             sheetMaxWidth = Int.MAX_VALUE.dp,
+-            sheetDragHandle = {
++            sheetShape = if (sheetState.targetValue == SheetValue.Expanded) RectangleShape
++            else BottomSheetDefaults.ExpandedShape,
++            sheetDragHandle = if (sheetState.targetValue == SheetValue.Expanded) null else {
++                {
+                 Surface(
+                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                     shape = MaterialTheme.shapes.extraLarge,
+@@ -99,6 +104,7 @@ fun PlayerScaffold(
+                 ) {
+                     Box(modifier = Modifier.size(width = 32.dp, height = 4.dp))
+                 }
++                }
+             }
+         ) {
+             val bottomPadding = animateDpAsState(
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 index b3cd9ea..c6a2e43 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
