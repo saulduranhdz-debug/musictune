@@ -173,12 +173,13 @@ index 099e70b..1727fad 100644
              val playerState = rememberStandardBottomSheetState(
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
 new file mode 100644
-index 0000000..1cd06c7
+index 0000000..743ebd5
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,187 @@
 +package com.github.musicyou.recognition
 +
++import androidx.compose.ui.graphics.Color
 +import com.github.musicyou.LocalPlayerServiceBinder
 +import com.github.musicyou.database
 +import com.github.musicyou.models.Song
@@ -357,9 +358,10 @@ index 0000000..1cd06c7
 +
 +    if (listening) AlertDialog(
 +        onDismissRequest = {},
++        containerColor = Color.Black,
 +        confirmButton = { TextButton(onClick = { job?.cancel(); listening = false }) { Text("Cancelar") } },
-+        title = { Text("Escuchando…") },
-+        text = { Text("Acerca el teléfono a la música. Tarda unos 5 segundos.") }
++        title = { Text("Escuchando", color = Color.White) },
++        text = { Text("Identificando la música a tu alrededor", color = Color.Gray) }
 +    )
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/ShazamSignatureGenerator.kt b/app/src/main/kotlin/com/github/musicyou/recognition/ShazamSignatureGenerator.kt
