@@ -1322,10 +1322,10 @@ index 8644bda..5e6892d 100644
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
-index 0000000..35beaa8
+index 0000000..1733726
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
-@@ -0,0 +1,469 @@
+@@ -0,0 +1,503 @@
 +package com.github.musicyou.ui.screens.player
 +
 +import android.os.Build
@@ -1440,6 +1440,10 @@ index 0000000..35beaa8
 +import androidx.media3.common.Player
 +import androidx.media3.common.util.UnstableApi
 +import coil3.compose.AsyncImage
++import coil3.compose.useExistingImageAsPlaceholder
++import coil3.request.ImageRequest
++import coil3.request.crossfade
++import kotlinx.coroutines.delay
 +import com.github.innertube.Innertube
 +import com.github.innertube.models.NavigationEndpoint
 +import com.github.innertube.requests.visitorData
@@ -1525,6 +1529,36 @@ index 0000000..35beaa8
 +    val artwork = item.mediaMetadata.artworkUri
 +    val scope = rememberCoroutineScope()
 +
++    // La portada y el fondo se funden con los anteriores, sin quedarse en blanco
++    val context = LocalContext.current
++    val backgroundUrl = artwork.thumbnail(200)
++    val backgroundRequest = remember(backgroundUrl) {
++        ImageRequest.Builder(context)
++            .data(backgroundUrl)
++            .crossfade(300)
++            .useExistingImageAsPlaceholder(true)
++            .build()
++    }
++    val coverUrl = artwork.thumbnail(360.dp.px)
++    val coverRequest = remember(coverUrl) {
++        ImageRequest.Builder(context)
++            .data(coverUrl)
++            .crossfade(300)
++            .useExistingImageAsPlaceholder(true)
++            .build()
++    }
++
++    // El indicador de carga solo aparece si la espera supera un segundo
++    val buffering = state == Player.STATE_BUFFERING
++    var slowLoading by remember { mutableStateOf(false) }
++    LaunchedEffect(buffering, id) {
++        slowLoading = false
++        if (buffering) {
++            delay(1000)
++            slowLoading = true
++        }
++    }
++
 +    fun openArtist() {
 +        scope.launch {
 +            val artistId = item.mediaMetadata.extras?.getStringArrayList("artistIds")?.firstOrNull()
@@ -1546,7 +1580,7 @@ index 0000000..35beaa8
 +
 +    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
 +        AsyncImage(
-+            model = artwork.thumbnail(200),
++            model = backgroundRequest,
 +            contentDescription = null,
 +            contentScale = ContentScale.Crop,
 +            modifier = Modifier.fillMaxSize().blur(90.dp).alpha(0.45f)
@@ -1583,7 +1617,7 @@ index 0000000..35beaa8
 +                contentAlignment = Alignment.Center
 +            ) {
 +                AsyncImage(
-+                    model = artwork.thumbnail(360.dp.px),
++                    model = coverRequest,
 +                    contentDescription = null,
 +                    contentScale = ContentScale.Crop,
 +                    modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp))
@@ -1672,7 +1706,7 @@ index 0000000..35beaa8
 +                Text(formatAsDuration(scrubbing ?: position), color = gray, style = style)
 +                Text(
 +                    text = when {
-+                        state == Player.STATE_BUFFERING -> "CARGANDO"
++                        buffering && slowLoading -> "CARGANDO"
 +                        playing -> "REPRODUCIENDO"
 +                        else -> "EN PAUSA"
 +                    },
@@ -1695,7 +1729,7 @@ index 0000000..35beaa8
 +                verticalAlignment = Alignment.CenterVertically
 +            ) {
 +                BigButton(Icons.Filled.FastRewind, 56) { player.forceSeekToPrevious() }
-+                if (state == Player.STATE_BUFFERING && playing) {
++                if (buffering && slowLoading && playing) {
 +                    CircularProgressIndicator(
 +                        color = Color.White,
 +                        strokeWidth = 7.dp,
