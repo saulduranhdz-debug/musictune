@@ -671,7 +671,7 @@ index 0000000..fe97432
 +    }
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..a12ff8e 100644
+index 9c1914a..9349211 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 @@ -1,5 +1,9 @@
@@ -692,7 +692,7 @@ index 9c1914a..a12ff8e 100644
  import androidx.media3.datasource.ResolvingDataSource
  import androidx.media3.datasource.cache.Cache
  import androidx.media3.datasource.cache.CacheDataSource
-@@ -140,6 +145,59 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -140,6 +145,64 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      private lateinit var mediaSession: MediaSession
      private lateinit var cache: SimpleCache
      private lateinit var player: ExoPlayer
@@ -738,10 +738,15 @@ index 9c1914a..a12ff8e 100644
 +
 +        val attempt = ++retries
 +        CoroutineScope(Dispatchers.Main).launch {
-+            withContext(Dispatchers.IO) {
++            // Sin internet se espera un poco; en los demás fallos se cambia de fuente al instante
++            val offline = causes.any {
++                it is java.net.UnknownHostException || it is java.net.ConnectException
++            }
++            if (offline) delay(attempt * 1000L)
++            // Si ya fallaron todas, se pide una sesión nueva antes de la última vuelta
++            if (attempt > 4) withContext(Dispatchers.IO) {
 +                Innertube.visitorData().getOrNull()?.let { Innertube.visitorData = it }
 +            }
-+            delay(attempt * 1000L)
 +            if (player.currentMediaItem?.mediaId == mediaId && player.playerError != null) {
 +                ringBuffer.append(null)
 +                ringBuffer.append(null)
@@ -752,7 +757,7 @@ index 9c1914a..a12ff8e 100644
  
      private val stateBuilder
          get() = PlaybackState.Builder()
-@@ -804,18 +862,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -804,18 +867,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createCacheDataSource(): DataSource.Factory {
          return CacheDataSource.Factory().setCache(cache).apply {
@@ -767,9 +772,11 @@ index 9c1914a..a12ff8e 100644
 -                    .setReadTimeoutMs(8000)
 -                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
 +                ResolvingDataSource.Factory(http) { dataSpec ->
-+                    val userAgent =
-+                        if (dataSpec.uri.getQueryParameter("c") == "ANDROID_VR") YouTubeClient.ANDROID_VR.userAgent
-+                        else YouTubeClient.VISION_OS.userAgent
++                    val userAgent = when (dataSpec.uri.getQueryParameter("c")) {
++                        "ANDROID_VR" -> YouTubeClient.ANDROID_VR.userAgent
++                        "WEB" -> YouTubeClient.WEB_REMIX.userAgent
++                        else -> YouTubeClient.VISION_OS.userAgent
++                    }
 +                    dataSpec.withAdditionalHeaders(mapOf("User-Agent" to userAgent))
 +                }
              )
@@ -782,7 +789,7 @@ index 9c1914a..a12ff8e 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,10 +889,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,10 +896,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -792,10 +799,24 @@ index 9c1914a..a12ff8e 100644
                      else -> {
                          val urlResult = runBlocking(Dispatchers.IO) {
 -                            Innertube.player(videoId = videoId)
-+                            Innertube.player(videoId = videoId, alternate = videoId == failedMediaId && retries % 2 == 1)
++                            Innertube.player(
++                                videoId = videoId,
++                                firstSource = if (videoId == failedMediaId) retries else 0
++                            )
                          }?.mapCatching { body ->
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
+@@ -898,6 +974,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+ 
+     private fun createMediaSourceFactory(): MediaSource.Factory {
+         return DefaultMediaSourceFactory(createDataSourceFactory(), DefaultExtractorsFactory())
++            // Un solo reintento de descarga antes de pasar a otra fuente
++            .setLoadErrorHandlingPolicy(
++                androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(1)
++            )
+     }
+ 
+     private fun createRendersFactory(): RenderersFactory {
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 index d5ea2bb..acc51ac 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
@@ -4338,11 +4359,16 @@ index f645256..2745535 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/themes.xml b/app/src/main/res/values/themes.xml
-index db426fb..bf4a259 100644
+index db426fb..baef8bc 100644
 --- a/app/src/main/res/values/themes.xml
 +++ b/app/src/main/res/values/themes.xml
-@@ -3,7 +3,8 @@
-     <style name="Theme.MusicYou" parent="android:Theme.Material.Light.NoActionBar" />
+@@ -1,9 +1,12 @@
+ <resources>
+ 
+-    <style name="Theme.MusicYou" parent="android:Theme.Material.Light.NoActionBar" />
++    <style name="Theme.MusicYou" parent="android:Theme.Material.NoActionBar">
++        <item name="android:windowBackground">@android:color/black</item>
++    </style>
  
      <style name="Theme.App.Starting" parent="Theme.SplashScreen">
 -        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
@@ -4351,6 +4377,39 @@ index db426fb..bf4a259 100644
          <item name="postSplashScreenTheme">@style/Theme.MusicYou</item>
      </style>
  </resources>
+diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
+index c657f19..7cfd244 100644
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -22,6 +22,7 @@ room = "2.8.5"
+ swipe = "1.3.0"
+ 
+ [libraries]
++newpipe-extractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor", version = "v0.27.1" }
+ brotli = { group = "org.brotli", name = "dec", version.ref = "brotli" }
+ coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+ coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+@@ -34,7 +35,7 @@ compose-shimmer = { group = "com.valentinilk.shimmer", name = "compose-shimmer",
+ compose-ui = { group = "androidx.compose.ui", name = "ui" }
+ compose-ui-util = { group = "androidx.compose.ui", name = "ui-util" }
+ core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "core-splashscreen" }
+-desugaring = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugaring" }
++desugaring = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugaring" }
+ kotlin-coroutines = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlin-coroutines" }
+ ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
+ ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
+diff --git a/innertube/build.gradle.kts b/innertube/build.gradle.kts
+index 6347cac..a885d13 100644
+--- a/innertube/build.gradle.kts
++++ b/innertube/build.gradle.kts
+@@ -4,6 +4,7 @@ plugins {
+ }
+ 
+ dependencies {
++    implementation(libs.newpipe.extractor)
+     implementation(projects.ktorClientBrotli)
+     implementation(libs.ktor.client.core)
+     implementation(libs.ktor.client.okhttp)
 diff --git a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt b/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
 index 15db1fa..339e74b 100644
 --- a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
@@ -4418,39 +4477,241 @@ index 756a878..96c7b76 100644
          val WEB_EMBEDDED_PLAYER = YouTubeClient(
              clientName = "WEB_EMBEDDED_PLAYER",
              clientVersion = "2.20260708.00.00",
+diff --git a/innertube/src/main/kotlin/com/github/innertube/requests/ExtractorFallback.kt b/innertube/src/main/kotlin/com/github/innertube/requests/ExtractorFallback.kt
+new file mode 100644
+index 0000000..5c12bbf
+--- /dev/null
++++ b/innertube/src/main/kotlin/com/github/innertube/requests/ExtractorFallback.kt
+@@ -0,0 +1,73 @@
++package com.github.innertube.requests
++
++import com.github.innertube.models.PlayerResponse
++import java.net.HttpURLConnection
++import java.net.URL
++import org.schabi.newpipe.extractor.NewPipe
++import org.schabi.newpipe.extractor.ServiceList
++import org.schabi.newpipe.extractor.downloader.Downloader
++import org.schabi.newpipe.extractor.downloader.Request
++import org.schabi.newpipe.extractor.downloader.Response
++import org.schabi.newpipe.extractor.stream.StreamInfo
++
++// Tercer respaldo: NewPipe Extractor, el mismo tipo de extracción que usa SimpMusic
++private object ExtractorDownloader : Downloader() {
++    private const val USER_AGENT =
++        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
++
++    override fun execute(request: Request): Response {
++        val connection = URL(request.url()).openConnection() as HttpURLConnection
++        try {
++            connection.requestMethod = request.httpMethod()
++            connection.connectTimeout = 4_000
++            connection.readTimeout = 4_000
++            connection.setRequestProperty("User-Agent", USER_AGENT)
++            request.headers().forEach { (name, values) ->
++                connection.setRequestProperty(name, values.firstOrNull().orEmpty())
++                values.drop(1).forEach { connection.addRequestProperty(name, it) }
++            }
++            request.dataToSend()?.let { data ->
++                connection.doOutput = true
++                connection.outputStream.use { it.write(data) }
++            }
++            val code = connection.responseCode
++            val stream = if (code >= 400) connection.errorStream else connection.inputStream
++            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
++            val headers = connection.headerFields
++                .filterKeys { it != null }
++            return Response(code, connection.responseMessage, headers, body, connection.url.toString())
++        } finally {
++            connection.disconnect()
++        }
++    }
++}
++
++private val initExtractor by lazy { NewPipe.init(ExtractorDownloader) }
++
++internal fun extractorPlayer(videoId: String): PlayerResponse? =
++    runCatching {
++        initExtractor
++        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
++        val formats = info.audioStreams.filter { it.isUrl }.map { stream ->
++            PlayerResponse.StreamingData.AdaptiveFormat(
++                itag = stream.itag,
++                mimeType = stream.format?.mimeType ?: "audio/webm",
++                bitrate = stream.averageBitrate * 1000L,
++                averageBitrate = stream.averageBitrate * 1000L,
++                contentLength = null,
++                audioQuality = null,
++                approxDurationMs = info.duration * 1000L,
++                lastModified = null,
++                loudnessDb = null,
++                audioSampleRate = null,
++                url = stream.content
++            )
++        }
++        if (formats.isEmpty()) null
++        else PlayerResponse(
++            playabilityStatus = PlayerResponse.PlayabilityStatus("OK"),
++            playerConfig = null,
++            streamingData = PlayerResponse.StreamingData(adaptiveFormats = formats),
++            videoDetails = PlayerResponse.VideoDetails(videoId)
++        )
++    }.getOrNull()
 diff --git a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
-index fe22ddc..6ab3848 100644
+index fe22ddc..6270832 100644
 --- a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
 +++ b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
-@@ -14,7 +14,7 @@ import io.ktor.http.ContentType
+@@ -12,75 +12,94 @@ import io.ktor.client.request.post
+ import io.ktor.client.request.setBody
+ import io.ktor.http.ContentType
  import io.ktor.http.contentType
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.withTimeoutOrNull
  import kotlinx.serialization.Serializable
  
 -suspend fun Innertube.player(videoId: String) = runCatchingNonCancellable {
-+suspend fun Innertube.player(videoId: String, alternate: Boolean = false) = runCatchingNonCancellable {
-     val response = client.post(PLAYER) {
+-    val response = client.post(PLAYER) {
++private const val FIELDS =
++    "playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId"
++
++@Serializable
++private data class AudioStream(val url: String, val bitrate: Long)
++
++@Serializable
++private data class PipedResponse(val audioStreams: List<AudioStream>)
++
++private const val SOURCES = 4
++
++// Prueba las fuentes en orden, empezando por firstSource, hasta que una entregue audio
++suspend fun Innertube.player(videoId: String, firstSource: Int = 0) = runCatchingNonCancellable {
++    var rejected: PlayerResponse? = null
++    var lastError: Throwable? = null
++
++    for (step in 0 until SOURCES) {
++        val response = try {
++            when ((firstSource + step) % SOURCES) {
++                0 -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.VISION_OS) }
++                1 -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.ANDROID_VR) }
++                2 -> extractorPlayer(videoId)
++                else -> withTimeoutOrNull(6000) { pipedPlayer(videoId) }
++            }
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            lastError = e
++            null
++        } ?: continue
++
++        if (response.playabilityStatus?.status == "OK" &&
++            response.streamingData?.highestQualityFormat?.url != null
++        ) return@runCatchingNonCancellable response
++
++        if (rejected == null) rejected = response
++    }
++
++    rejected ?: throw lastError ?: IllegalStateException("Ninguna fuente respondió")
++}
++
++private suspend fun Innertube.clientPlayer(videoId: String, youTubeClient: YouTubeClient) =
++    client.post(PLAYER) {
          setBody(
              PlayerBody(
-@@ -25,7 +25,21 @@ suspend fun Innertube.player(videoId: String) = runCatchingNonCancellable {
-         mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
+-                context = YouTubeClient.VISION_OS.toContext(visitorData = visitorData),
++                context = youTubeClient.toContext(visitorData = visitorData),
+                 videoId = videoId
+             )
+         )
+-        mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
++        mask(FIELDS)
      }.body<PlayerResponse>()
  
 -    if (response.playabilityStatus?.status == "OK") response
-+    // Fuente alternativa; el volumen (normalización) se sigue tomando de la respuesta principal
-+    val alternative = if (alternate || response.playabilityStatus?.status != "OK") {
-+        client.post(PLAYER) {
-+            setBody(
-+                PlayerBody(
-+                    context = YouTubeClient.ANDROID_VR.toContext(visitorData = visitorData),
-+                    videoId = videoId
-+                )
+-    else {
+-        @Serializable
+-        data class AudioStream(
+-            val url: String,
+-            val bitrate: Long
++private suspend fun Innertube.pipedPlayer(videoId: String): PlayerResponse {
++    val response = client.post(PLAYER) {
++        setBody(
++            PlayerBody(
++                context = YouTubeClient.WEB_EMBEDDED_PLAYER.toContext().copy(
++                    thirdParty = Context.ThirdParty(
++                        embedUrl = "https://www.youtube.com/watch?v=$videoId"
++                    )
++                ),
++                videoId = videoId
 +            )
-+            mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
-+        }.body<PlayerResponse>().takeIf { it.playabilityStatus?.status == "OK" }
-+    } else null
+         )
++        mask(FIELDS)
++    }.body<PlayerResponse>()
+ 
+-        @Serializable
+-        data class PipedResponse(
+-            val audioStreams: List<AudioStream>
+-        )
++    if (response.playabilityStatus?.status != "OK") return response
+ 
+-        val safePlayerResponse = client.post(PLAYER) {
+-            setBody(
+-                PlayerBody(
+-                    context = YouTubeClient.WEB_EMBEDDED_PLAYER.toContext().copy(
+-                        thirdParty = Context.ThirdParty(
+-                            embedUrl = "https://www.youtube.com/watch?v=$videoId"
+-                        )
+-                    ),
+-                    videoId = videoId
+-                )
+-            )
+-            mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
+-        }.body<PlayerResponse>()
+-
+-        if (safePlayerResponse.playabilityStatus?.status != "OK") {
+-            return@runCatchingNonCancellable response
+-        }
+-
+-        val audioStreams = client.get("https://pipedapi.adminforge.de/streams/$videoId") {
+-            contentType(ContentType.Application.Json)
+-        }.body<PipedResponse>().audioStreams
+-
+-        safePlayerResponse.copy(
+-            streamingData = safePlayerResponse.streamingData?.copy(
+-                adaptiveFormats = safePlayerResponse.streamingData.adaptiveFormats?.map { adaptiveFormat ->
+-                    adaptiveFormat.copy(
+-                        url = audioStreams.minByOrNull {
+-                            val bitrate = adaptiveFormat.bitrate ?: 0L
+-                            if (bitrate == 0L) Long.MAX_VALUE
+-                            else kotlin.math.abs(it.bitrate - bitrate)
+-                        }?.url
+-                    )
+-                },
+-                formats = safePlayerResponse.streamingData.formats?.map { format ->
+-                    format.copy(
+-                        url = audioStreams.minByOrNull {
+-                            val bitrate = format.bitrate ?: 0L
+-                            if (bitrate == 0L) Long.MAX_VALUE
+-                            else kotlin.math.abs(it.bitrate - bitrate)
+-                        }?.url
+-                    )
+-                }
+-            )
++    val audioStreams = client.get("https://pipedapi.adminforge.de/streams/$videoId") {
++        contentType(ContentType.Application.Json)
++    }.body<PipedResponse>().audioStreams
 +
-+    if (alternative != null) alternative.copy(playerConfig = response.playerConfig ?: alternative.playerConfig)
-+    else if (response.playabilityStatus?.status == "OK") response
-     else {
-         @Serializable
-         data class AudioStream(
++    fun PlayerResponse.StreamingData.AdaptiveFormat.withPipedUrl() = copy(
++        url = audioStreams.minByOrNull {
++            val wanted = bitrate ?: 0L
++            if (wanted == 0L) Long.MAX_VALUE else kotlin.math.abs(it.bitrate - wanted)
++        }?.url
++    )
++
++    return response.copy(
++        streamingData = response.streamingData?.copy(
++            adaptiveFormats = response.streamingData.adaptiveFormats?.map { it.withPipedUrl() },
++            formats = response.streamingData.formats?.map { it.withPipedUrl() }
+         )
+-    }
+-}
+\ No newline at end of file
++    )
++}
