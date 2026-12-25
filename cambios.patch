@@ -475,7 +475,7 @@ index 723dcfa..190ca54 100644
              route = Routes.Playlists,
              resourceId = R.string.playlists,
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/album/AlbumSongs.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/album/AlbumSongs.kt
-index a60733a..a8f0a54 100644
+index a60733a..4a9d287 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/album/AlbumSongs.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/album/AlbumSongs.kt
 @@ -1,5 +1,8 @@
@@ -487,7 +487,15 @@ index a60733a..a8f0a54 100644
  import androidx.compose.foundation.layout.PaddingValues
  import androidx.compose.foundation.layout.Spacer
  import androidx.compose.foundation.layout.fillMaxSize
-@@ -96,37 +99,45 @@ fun AlbumSongs(
+@@ -28,7 +31,6 @@ import com.github.musicyou.LocalPlayerPadding
+ import com.github.musicyou.LocalPlayerServiceBinder
+ import com.github.musicyou.R
+ import com.github.musicyou.database
+-import com.github.musicyou.models.ActionInfo
+ import com.github.musicyou.models.LocalMenuState
+ import com.github.musicyou.models.Song
+ import com.github.musicyou.ui.components.CoverScaffold
+@@ -96,37 +98,45 @@ fun AlbumSongs(
              items = songs,
              key = { _, song -> song.id }
          ) { index, song ->
