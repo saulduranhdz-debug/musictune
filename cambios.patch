@@ -522,7 +522,7 @@ index 41e9741..dc45662 100644
          var isEditing by remember(mediaId, isShowingSynchronizedLyrics) {
              mutableStateOf(false)
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
-index 8644bda..e186d13 100644
+index 8644bda..5e6892d 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
 @@ -1,5 +1,11 @@
@@ -561,7 +561,7 @@ index 8644bda..e186d13 100644
 +            model = mediaItem.mediaMetadata.artworkUri.thumbnail(200),
 +            contentDescription = null,
 +            contentScale = ContentScale.Crop,
-+            modifier = Modifier.matchParentSize().blur(50.dp).alpha(0.55f)
++            modifier = Modifier.matchParentSize().blur(50.dp).alpha(0.3f)
          )
 -    } else {
 -        Box(content = miniPlayerContent)
