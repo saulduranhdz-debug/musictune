@@ -173,12 +173,19 @@ index 099e70b..1727fad 100644
              val playerState = rememberStandardBottomSheetState(
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
 new file mode 100644
-index 0000000..743ebd5
+index 0000000..01cceec
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,202 @@
 +package com.github.musicyou.recognition
 +
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.unit.dp
++import coil3.compose.AsyncImage
 +import androidx.compose.ui.graphics.Color
 +import com.github.musicyou.LocalPlayerServiceBinder
 +import com.github.musicyou.database
@@ -331,6 +338,14 @@ index 0000000..743ebd5
 +    found?.let { song ->
 +        AlertDialog(
 +            onDismissRequest = { found = null },
++            icon = {
++                AsyncImage(
++                    model = song.thumbnail?.size(544),
++                    contentDescription = null,
++                    contentScale = ContentScale.Crop,
++                    modifier = Modifier.size(180.dp).clip(RoundedCornerShape(16.dp))
++                )
++            },
 +            title = { Text(song.info?.name ?: "") },
 +            text = { Text(song.authors?.joinToString(separator = "") { it.name ?: "" } ?: "") },
 +            confirmButton = {
