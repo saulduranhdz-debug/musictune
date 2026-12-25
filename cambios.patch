@@ -172,6 +172,20 @@ index 099e70b..1727fad 100644
              val navController = rememberNavController()
              val scope = rememberCoroutineScope()
              val playerState = rememberStandardBottomSheetState(
+diff --git a/app/src/main/kotlin/com/github/musicyou/database/DatabaseDao.kt b/app/src/main/kotlin/com/github/musicyou/database/DatabaseDao.kt
+index 12c252f..5b97182 100644
+--- a/app/src/main/kotlin/com/github/musicyou/database/DatabaseDao.kt
++++ b/app/src/main/kotlin/com/github/musicyou/database/DatabaseDao.kt
+@@ -309,6 +309,9 @@ interface DatabaseDao {
+     @Query("DELETE FROM SongAlbumMap WHERE albumId = :id")
+     fun clearAlbum(id: String)
+ 
++    @Query("UPDATE Format SET loudnessDb = :loudnessDb WHERE songId = :songId")
++    fun updateLoudnessDb(songId: String, loudnessDb: Float)
++
+     @Query("SELECT loudnessDb FROM Format WHERE songId = :songId")
+     fun loudnessDb(songId: String): Flow<Float?>
+ 
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
 new file mode 100644
 index 0000000..f85ab4b
@@ -672,7 +686,7 @@ index 0000000..fe97432
 +    }
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..9349211 100644
+index 9c1914a..a95ab1c 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 @@ -1,5 +1,9 @@
@@ -693,7 +707,15 @@ index 9c1914a..9349211 100644
  import androidx.media3.datasource.ResolvingDataSource
  import androidx.media3.datasource.cache.Cache
  import androidx.media3.datasource.cache.CacheDataSource
-@@ -140,6 +145,64 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -69,6 +74,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+ import androidx.media3.exoplayer.source.MediaSource
+ import androidx.media3.extractor.DefaultExtractorsFactory
+ import com.github.innertube.Innertube
++import com.github.innertube.requests.loudness
+ import com.github.innertube.models.NavigationEndpoint
+ import com.github.innertube.requests.player
+ import com.github.innertube.requests.searchPage
+@@ -140,6 +146,64 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      private lateinit var mediaSession: MediaSession
      private lateinit var cache: SimpleCache
      private lateinit var player: ExoPlayer
@@ -758,7 +780,21 @@ index 9c1914a..9349211 100644
  
      private val stateBuilder
          get() = PlaybackState.Builder()
-@@ -804,18 +867,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -535,6 +599,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+                         loudnessEnhancer?.enabled = true
+                     } catch (_: Exception) {
+                     }
++
++                    // Canciones ya guardadas sin el dato
++                    if (loudnessDb == null) {
++                        withContext(Dispatchers.IO) { Innertube.loudness(songId) }?.let {
++                            database.query { database.updateLoudnessDb(songId, it) }
++                        }
++                    }
+                 }
+             }
+         }
+@@ -804,18 +875,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createCacheDataSource(): DataSource.Factory {
          return CacheDataSource.Factory().setCache(cache).apply {
@@ -790,7 +826,7 @@ index 9c1914a..9349211 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,10 +896,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,10 +904,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -807,7 +843,7 @@ index 9c1914a..9349211 100644
                          }?.mapCatching { body ->
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
-@@ -898,6 +974,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -898,6 +982,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createMediaSourceFactory(): MediaSource.Factory {
          return DefaultMediaSourceFactory(createDataSourceFactory(), DefaultExtractorsFactory())
@@ -4593,10 +4629,10 @@ index 0000000..5c12bbf
 +        )
 +    }.getOrNull()
 diff --git a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
-index fe22ddc..6270832 100644
+index fe22ddc..44bd95c 100644
 --- a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
 +++ b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
-@@ -12,75 +12,94 @@ import io.ktor.client.request.post
+@@ -12,75 +12,128 @@ import io.ktor.client.request.post
  import io.ktor.client.request.setBody
  import io.ktor.http.ContentType
  import io.ktor.http.contentType
@@ -4625,10 +4661,11 @@ index fe22ddc..6270832 100644
 +    for (step in 0 until SOURCES) {
 +        val response = try {
 +            when ((firstSource + step) % SOURCES) {
-+                0 -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.VISION_OS) }
-+                1 -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.ANDROID_VR) }
-+                2 -> extractorPlayer(videoId)
-+                else -> withTimeoutOrNull(6000) { pipedPlayer(videoId) }
++                // Principal: el cliente que usa Metrolist. La de Music You queda al final
++                0 -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.ANDROID_VR) }
++                1 -> extractorPlayer(videoId)
++                2 -> withTimeoutOrNull(6000) { pipedPlayer(videoId) }
++                else -> withTimeoutOrNull(4000) { clientPlayer(videoId, YouTubeClient.VISION_OS) }
 +            }
 +        } catch (e: CancellationException) {
 +            throw e
@@ -4639,13 +4676,46 @@ index fe22ddc..6270832 100644
 +
 +        if (response.playabilityStatus?.status == "OK" &&
 +            response.streamingData?.highestQualityFormat?.url != null
-+        ) return@runCatchingNonCancellable response
++        ) return@runCatchingNonCancellable withLoudness(
++            videoId,
++            response,
++            fromMusicYou = (firstSource + step) % SOURCES == SOURCES - 1
++        )
 +
 +        if (rejected == null) rejected = response
 +    }
 +
 +    rejected ?: throw lastError ?: IllegalStateException("Ninguna fuente respondió")
 +}
++
++// El volumen se toma siempre de la fuente de Music You, entregue quien entregue el audio
++private suspend fun Innertube.withLoudness(
++    videoId: String,
++    response: PlayerResponse,
++    fromMusicYou: Boolean
++) =
++    if (fromMusicYou && response.hasLoudness) response
++    else loudnessConfig(videoId, YouTubeClient.VISION_OS)?.let { response.copy(playerConfig = it) }
++        ?: response.takeIf { it.hasLoudness }
++        ?: loudnessConfig(videoId, YouTubeClient.WEB_REMIX)?.let { response.copy(playerConfig = it) }
++        ?: response
++
++private val PlayerResponse.hasLoudness
++    get() = playerConfig?.audioConfig?.normalizedLoudnessDb != null
++
++private suspend fun Innertube.loudnessConfig(videoId: String, youTubeClient: YouTubeClient) =
++    try {
++        withTimeoutOrNull(3000) { clientPlayer(videoId, youTubeClient) }
++            ?.takeIf { it.hasLoudness }?.playerConfig
++    } catch (e: CancellationException) {
++        throw e
++    } catch (_: Exception) {
++        null
++    }
++
++suspend fun Innertube.loudness(videoId: String): Float? =
++    (loudnessConfig(videoId, YouTubeClient.VISION_OS)
++        ?: loudnessConfig(videoId, YouTubeClient.WEB_REMIX))?.audioConfig?.normalizedLoudnessDb
 +
 +private suspend fun Innertube.clientPlayer(videoId: String, youTubeClient: YouTubeClient) =
 +    client.post(PLAYER) {
