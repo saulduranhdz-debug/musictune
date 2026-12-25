@@ -123,10 +123,20 @@ index 099e70b..20a4aef 100644
          val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
          data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..f3c91b1 100644
+index 9c1914a..a12ff8e 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-@@ -47,6 +47,7 @@ import androidx.media3.common.util.UnstableApi
+@@ -1,5 +1,9 @@
+ package com.github.musicyou.service
+ 
++import com.github.innertube.models.YouTubeClient
++import android.widget.Toast
++import kotlinx.coroutines.delay
++import com.github.innertube.requests.visitorData
+ import android.app.Notification
+ import android.app.NotificationChannel
+ import android.app.NotificationManager
+@@ -47,6 +51,7 @@ import androidx.media3.common.util.UnstableApi
  import androidx.media3.database.StandaloneDatabaseProvider
  import androidx.media3.datasource.DataSource
  import androidx.media3.datasource.DefaultHttpDataSource
@@ -134,13 +144,14 @@ index 9c1914a..f3c91b1 100644
  import androidx.media3.datasource.ResolvingDataSource
  import androidx.media3.datasource.cache.Cache
  import androidx.media3.datasource.cache.CacheDataSource
-@@ -140,6 +141,44 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -140,6 +145,59 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      private lateinit var mediaSession: MediaSession
      private lateinit var cache: SimpleCache
      private lateinit var player: ExoPlayer
 +    private val ringBuffer = RingBuffer<Pair<String, Uri>?>(2) { null }
-+    private var forbiddenMediaId: String? = null
-+    private var forbiddenRetries = 0
++    private var failedMediaId: String? = null
++    private var retries = 0
++    private var lastErrorPosition = 0L
 +    private var skippedInARow = 0
 +
 +    override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -156,35 +167,63 @@ index 9c1914a..f3c91b1 100644
 +        player.play()
 +    }
 +
-+    // Si YouTube rechaza el enlace (403), pide uno nuevo y reintenta hasta 2 veces
++    // Ante un fallo, reintenta la MISMA canción con enlace y sesión nuevos; saltar es el último recurso
 +    override fun onPlayerError(error: PlaybackException) {
-+        var cause: Throwable? = error.cause
-+        while (cause != null && cause !is HttpDataSource.InvalidResponseCodeException) cause = cause.cause
-+        if ((cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode != 403) {
++        val causes = generateSequence<Throwable>(error) { it.cause }.toList()
++        val mediaId = player.currentMediaItem?.mediaId ?: return
++        val position = player.currentPosition
++        // Si avanzó desde el último fallo, vuelve a tener todos los intentos
++        if (mediaId != failedMediaId || position > lastErrorPosition + 10_000) retries = 0
++        failedMediaId = mediaId
++        lastErrorPosition = position
++
++        val unavailable = causes.any { it is UnplayableException || it is LoginRequiredException }
++        if (unavailable || retries >= 5) {
++            Toast.makeText(
++                this,
++                "No se pudo reproducir: ${causes.last().message ?: causes.last().javaClass.simpleName}",
++                Toast.LENGTH_LONG
++            ).show()
 +            skipAfterError()
 +            return
 +        }
 +
-+        val mediaId = player.currentMediaItem?.mediaId
-+        if (mediaId != forbiddenMediaId) {
-+            forbiddenMediaId = mediaId
-+            forbiddenRetries = 0
++        val attempt = ++retries
++        CoroutineScope(Dispatchers.Main).launch {
++            withContext(Dispatchers.IO) {
++                Innertube.visitorData().getOrNull()?.let { Innertube.visitorData = it }
++            }
++            delay(attempt * 1000L)
++            if (player.currentMediaItem?.mediaId == mediaId && player.playerError != null) {
++                ringBuffer.append(null)
++                ringBuffer.append(null)
++                player.prepare()
++            }
 +        }
-+        if (forbiddenRetries++ < 2) {
-+            ringBuffer.append(null)
-+            ringBuffer.append(null)
-+            player.prepare()
-+        } else skipAfterError()
 +    }
  
      private val stateBuilder
          get() = PlaybackState.Builder()
-@@ -808,14 +847,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
-                 DefaultHttpDataSource.Factory()
-                     .setConnectTimeoutMs(16000)
-                     .setReadTimeoutMs(8000)
+@@ -804,18 +862,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+ 
+     private fun createCacheDataSource(): DataSource.Factory {
+         return CacheDataSource.Factory().setCache(cache).apply {
++            // Cada enlace se descarga con la identidad del cliente que lo pidió
++            val http = DefaultHttpDataSource.Factory()
++                .setConnectTimeoutMs(16000)
++                .setReadTimeoutMs(8000)
++
+             setUpstreamDataSourceFactory(
+-                DefaultHttpDataSource.Factory()
+-                    .setConnectTimeoutMs(16000)
+-                    .setReadTimeoutMs(8000)
 -                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
-+                    .setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
++                ResolvingDataSource.Factory(http) { dataSpec ->
++                    val userAgent =
++                        if (dataSpec.uri.getQueryParameter("c") == "ANDROID_VR") YouTubeClient.ANDROID_VR.userAgent
++                        else YouTubeClient.VISION_OS.userAgent
++                    dataSpec.withAdditionalHeaders(mapOf("User-Agent" to userAgent))
++                }
              )
          }
      }
@@ -195,7 +234,7 @@ index 9c1914a..f3c91b1 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,7 +863,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,10 +889,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -204,7 +243,11 @@ index 9c1914a..f3c91b1 100644
 +                        .subrange(dataSpec.uriPositionOffset, chunkLength)
                      else -> {
                          val urlResult = runBlocking(Dispatchers.IO) {
-                             Innertube.player(videoId = videoId)
+-                            Innertube.player(videoId = videoId)
++                            Innertube.player(videoId = videoId, alternate = videoId == failedMediaId && retries % 2 == 1)
+                         }?.mapCatching { body ->
+                             if (body.videoDetails?.videoId != videoId) {
+                                 throw VideoIdMismatchException()
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 index d5ea2bb..9e3725c 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
@@ -415,6 +458,75 @@ index 41e9741..dc45662 100644
  
          var isEditing by remember(mediaId, isShowingSynchronizedLyrics) {
              mutableStateOf(false)
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
+index 8644bda..e186d13 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/MiniPlayer.kt
+@@ -1,5 +1,11 @@
+ package com.github.musicyou.ui.screens.player
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.blur
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxScope
+@@ -150,7 +156,7 @@ fun MiniPlayer(
+                     }
+                 },
+                 colors = ListItemDefaults.colors(
+-                    containerColor = BottomSheetDefaults.ContainerColor
++                    containerColor = Color.Transparent
+                 )
+             )
+ 
+@@ -188,13 +194,34 @@ fun MiniPlayer(
+         background = MaterialTheme.colorScheme.primaryContainer
+     )
+ 
+-    if (miniplayerGesturesEnabled) {
+-        SwipeableActionsBox(
+-            startActions = listOf(startAction),
+-            endActions = listOf(endAction),
+-            content = miniPlayerContent
++    // Fondo con los colores de la portada, igual que el reproductor grande
++    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
++        AsyncImage(
++            model = mediaItem.mediaMetadata.artworkUri.thumbnail(200),
++            contentDescription = null,
++            contentScale = ContentScale.Crop,
++            modifier = Modifier.matchParentSize().blur(50.dp).alpha(0.55f)
+         )
+-    } else {
+-        Box(content = miniPlayerContent)
++
++        Column {
++            Box(
++                modifier = Modifier
++                    .align(Alignment.CenterHorizontally)
++                    .padding(top = 8.dp, bottom = 4.dp)
++                    .size(width = 32.dp, height = 4.dp)
++                    .clip(MaterialTheme.shapes.extraLarge)
++                    .background(Color.White.copy(alpha = 0.6f))
++            )
++
++            if (miniplayerGesturesEnabled) {
++                SwipeableActionsBox(
++                    startActions = listOf(startAction),
++                    endActions = listOf(endAction),
++                    content = miniPlayerContent
++                )
++            } else {
++                Box(content = miniPlayerContent)
++            }
++        }
+     }
+-}
+\ No newline at end of file
++}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
 index 0000000..1963e5a
@@ -858,7 +970,7 @@ index a712435..1802e7a 100644
      val binder = LocalPlayerServiceBinder.current
      binder?.player ?: return
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
-index d64f45e..cfc73b8 100644
+index d64f45e..a0a274c 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/PlayerScaffold.kt
 @@ -1,5 +1,7 @@
@@ -869,26 +981,25 @@ index d64f45e..cfc73b8 100644
  import androidx.compose.animation.AnimatedContent
  import androidx.compose.animation.core.animateDpAsState
  import androidx.compose.foundation.layout.Box
-@@ -91,7 +93,10 @@ fun PlayerScaffold(
+@@ -91,15 +93,9 @@ fun PlayerScaffold(
              scaffoldState = scaffoldState,
              sheetPeekHeight = 76.dp + 16.dp + scaffoldPadding.calculateBottomPadding(),
              sheetMaxWidth = Int.MAX_VALUE.dp,
 -            sheetDragHandle = {
+-                Surface(
+-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+-                    shape = MaterialTheme.shapes.extraLarge,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+-                ) {
+-                    Box(modifier = Modifier.size(width = 32.dp, height = 4.dp))
+-                }
+-            }
 +            sheetShape = if (sheetState.targetValue == SheetValue.Expanded) RectangleShape
 +            else BottomSheetDefaults.ExpandedShape,
-+            sheetDragHandle = if (sheetState.targetValue == SheetValue.Expanded) null else {
-+                {
-                 Surface(
-                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                     shape = MaterialTheme.shapes.extraLarge,
-@@ -99,6 +104,7 @@ fun PlayerScaffold(
-                 ) {
-                     Box(modifier = Modifier.size(width = 32.dp, height = 4.dp))
-                 }
-+                }
-             }
++            sheetDragHandle = null
          ) {
              val bottomPadding = animateDpAsState(
+                 targetValue = if (sheetState.currentValue == SheetValue.Hidden) scaffoldPadding.calculateBottomPadding() else scaffoldPadding.calculateBottomPadding() + 76.dp + 16.dp,
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 index b3cd9ea..bb11529 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
@@ -1463,3 +1574,111 @@ index f645256..2745535 100644
 +    <string name="voice_search">Voice search</string>
  </resources>
 \ No newline at end of file
+diff --git a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt b/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
+index 15db1fa..339e74b 100644
+--- a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
++++ b/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
+@@ -17,7 +17,11 @@ data class Context(
+         val userAgent: String,
+         val gl: String,
+         val hl: String,
+-        val visitorData: String?
++        val visitorData: String?,
++        val osName: String? = null,
++        val deviceMake: String? = null,
++        val deviceModel: String? = null,
++        val androidSdkVersion: String? = null
+     )
+ 
+     @Serializable
+diff --git a/innertube/src/main/kotlin/com/github/innertube/models/YouTubeClient.kt b/innertube/src/main/kotlin/com/github/innertube/models/YouTubeClient.kt
+index 756a878..e425796 100644
+--- a/innertube/src/main/kotlin/com/github/innertube/models/YouTubeClient.kt
++++ b/innertube/src/main/kotlin/com/github/innertube/models/YouTubeClient.kt
+@@ -8,7 +8,11 @@ class YouTubeClient(
+     val clientId: String,
+     val userAgent: String,
+     val platform: String? = null,
+-    val osVersion: String? = null
++    val osVersion: String? = null,
++    val osName: String? = null,
++    val deviceMake: String? = null,
++    val deviceModel: String? = null,
++    val androidSdkVersion: String? = null
+ ) {
+     fun toContext(
+         localized: Boolean = true,
+@@ -23,7 +27,11 @@ class YouTubeClient(
+             userAgent = userAgent,
+             gl = if (localized) Locale.getDefault().country.ifBlank { "US" } else "US",
+             hl = if (localized) Locale.getDefault().language.ifBlank { "en" } else "en",
+-            visitorData = visitorData
++            visitorData = visitorData,
++            osName = osName,
++            deviceMake = deviceMake,
++            deviceModel = deviceModel,
++            androidSdkVersion = androidSdkVersion
+         )
+     )
+ 
+@@ -41,7 +49,23 @@ class YouTubeClient(
+             clientVersion = "1.02",
+             clientId = "101",
+             userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+-            osVersion = "26.5.23O47",
++            osVersion = "26.5.23O471",
++            osName = "visionOS",
++            deviceMake = "Apple",
++            deviceModel = "RealityDevice17,1",
++        )
++
++        // Segunda fuente, con los mismos datos que usa Metrolist (innertubex)
++        val ANDROID_VR = YouTubeClient(
++            clientName = "ANDROID_VR",
++            clientVersion = "1.43.32",
++            clientId = "28",
++            userAgent = "com.google.android.apps.youtube.vr.oculus/1.43.32 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
++            osName = "Android",
++            osVersion = "12",
++            deviceMake = "Oculus",
++            deviceModel = "Quest 3",
++            androidSdkVersion = "32"
+         )
+ 
+         val WEB_EMBEDDED_PLAYER = YouTubeClient(
+diff --git a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
+index fe22ddc..6ab3848 100644
+--- a/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
++++ b/innertube/src/main/kotlin/com/github/innertube/requests/Player.kt
+@@ -14,7 +14,7 @@ import io.ktor.http.ContentType
+ import io.ktor.http.contentType
+ import kotlinx.serialization.Serializable
+ 
+-suspend fun Innertube.player(videoId: String) = runCatchingNonCancellable {
++suspend fun Innertube.player(videoId: String, alternate: Boolean = false) = runCatchingNonCancellable {
+     val response = client.post(PLAYER) {
+         setBody(
+             PlayerBody(
+@@ -25,7 +25,21 @@ suspend fun Innertube.player(videoId: String) = runCatchingNonCancellable {
+         mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
+     }.body<PlayerResponse>()
+ 
+-    if (response.playabilityStatus?.status == "OK") response
++    // Fuente alternativa; el volumen (normalización) se sigue tomando de la respuesta principal
++    val alternative = if (alternate || response.playabilityStatus?.status != "OK") {
++        client.post(PLAYER) {
++            setBody(
++                PlayerBody(
++                    context = YouTubeClient.ANDROID_VR.toContext(visitorData = visitorData),
++                    videoId = videoId
++                )
++            )
++            mask("playabilityStatus.status,playerConfig.audioConfig,streamingData.adaptiveFormats,streamingData.formats,videoDetails.videoId")
++        }.body<PlayerResponse>().takeIf { it.playabilityStatus?.status == "OK" }
++    } else null
++
++    if (alternative != null) alternative.copy(playerConfig = response.playerConfig ?: alternative.playerConfig)
++    else if (response.playabilityStatus?.status == "OK") response
+     else {
+         @Serializable
+         data class AudioStream(
