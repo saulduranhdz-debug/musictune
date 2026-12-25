@@ -81,7 +81,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 713b31b..855d4d0 100644
+index 713b31b..342b7b5 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -25,15 +25,19 @@
@@ -94,7 +94,8 @@ index 713b31b..855d4d0 100644
 +
      <application
          android:name=".MainApplication"
-         android:allowBackup="true"
+-        android:allowBackup="true"
++        android:allowBackup="false"
          android:banner="@mipmap/ic_banner"
          android:enableOnBackInvokedCallback="true"
 -        android:icon="@mipmap/ic_launcher_round"
