@@ -1020,7 +1020,7 @@ index d64f45e..a0a274c 100644
              val bottomPadding = animateDpAsState(
                  targetValue = if (sheetState.currentValue == SheetValue.Hidden) scaffoldPadding.calculateBottomPadding() else scaffoldPadding.calculateBottomPadding() + 76.dp + 16.dp,
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
-index b3cd9ea..bb11529 100644
+index b3cd9ea..ea9e237 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 @@ -1,5 +1,7 @@
@@ -1041,17 +1041,18 @@ index b3cd9ea..bb11529 100644
  import com.github.musicyou.LocalPlayerServiceBinder
  import com.github.musicyou.database
  import com.github.musicyou.enums.SongSortBy
-@@ -84,7 +87,8 @@ fun SearchScreen(
+@@ -84,7 +87,9 @@ fun SearchScreen(
      var searchText: String? by rememberSaveable { mutableStateOf(null) }
      var history: List<SearchQuery> by remember { mutableStateOf(emptyList()) }
      var librarySuggestion: Song? by remember { mutableStateOf(null) }
 -    var suggestionsResult: Result<List<String>?>? by remember { mutableStateOf(null) }
 +    var songs: List<Innertube.SongItem> by remember { mutableStateOf(emptyList()) }
 +    var searchFailed by remember { mutableStateOf(false) }
++    var searchStatus: String? by remember { mutableStateOf(null) }
  
      val binder = LocalPlayerServiceBinder.current
      val menuState = LocalMenuState.current
-@@ -120,6 +124,13 @@ fun SearchScreen(
+@@ -120,6 +125,13 @@ fun SearchScreen(
          )
      }
  
@@ -1065,7 +1066,7 @@ index b3cd9ea..bb11529 100644
      LaunchedEffect(textFieldState.text) {
          if (textFieldState.text.isNotEmpty()) {
              database.songs(SongSortBy.PlayTime, SortOrder.Descending).collect {
-@@ -141,11 +152,28 @@ fun SearchScreen(
+@@ -141,11 +153,33 @@ fun SearchScreen(
          }
      }
  
@@ -1079,8 +1080,11 @@ index b3cd9ea..bb11529 100644
 +        val input = "${textFieldState.text}"
 +        if (input.isBlank()) {
 +            songs = emptyList()
++            searchStatus = null
 +            return@LaunchedEffect
 +        }
++        delay(timeMillis = 100L)
++        searchStatus = "Buscando…"
 +        repeat(4) { attempt ->
 +            val result = Innertube.searchPage(
 +                query = input,
@@ -1089,16 +1093,18 @@ index b3cd9ea..bb11529 100644
 +            )
 +            if (result != null && result.isSuccess) {
 +                songs = result.getOrNull()?.items?.distinctBy { it.key } ?: emptyList()
++                searchStatus = if (songs.isEmpty()) "Sin resultados para \"$input\"" else null
 +                return@LaunchedEffect
 +            }
 +            delay(timeMillis = 700L * (attempt + 1))
 +        }
 +        songs = emptyList()
 +        searchFailed = true
++        searchStatus = null
      }
  
      Scaffold(
-@@ -275,50 +303,32 @@ fun SearchScreen(
+@@ -275,50 +309,38 @@ fun SearchScreen(
                          )
                      }
  
@@ -1113,11 +1119,47 @@ index b3cd9ea..bb11529 100644
 -                                    Icon(
 -                                        imageVector = Icons.Outlined.Search,
 -                                        contentDescription = null
+-                                    )
+-                                },
+-                                trailingContent = {
+-                                    IconButton(
+-                                        onClick = { textFieldState.setTextAndPlaceCursorAtEnd(text = suggestion) },
+-                                        modifier = Modifier.rotate(225F)
+-                                    ) {
+-                                        Icon(
+-                                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+-                                            contentDescription = null
+-                                        )
+-                                    }
+-                                },
+-                                colors = ListItemDefaults.colors(
+-                                    containerColor = SearchBarDefaults.colors().containerColor
+-                                )
+-                            )
 +                    if (searchFailed) item(key = "searchFailed") {
 +                        Text(
 +                            text = "No se pudo buscar. Revisa tu internet y vuelve a escribir.",
 +                            modifier = Modifier.padding(16.dp)
 +                        )
++                    }
++
++                    searchStatus?.let { status ->
++                        item(key = "searchStatus") {
++                            Text(text = status, modifier = Modifier.padding(16.dp))
+                         }
+-                    } ?: suggestionsResult?.exceptionOrNull()?.let {
+-                        item {
+-                            Box(
+-                                modifier = Modifier.fillMaxSize()
+-                            ) {
+-                                Text(
+-                                    text = "An error has occurred.",
+-                                    style = MaterialTheme.typography.bodyLarge,
+-                                    textAlign = TextAlign.Center,
+-                                    modifier = Modifier
+-                                        .align(Alignment.Center)
+-                                        .alpha(Dimensions.mediumOpacity)
+-                                )
 +                    }
 +
 +                    items(items = songs, key = { it.key }) { song ->
@@ -1135,37 +1177,7 @@ index b3cd9ea..bb11529 100644
 +                                        onDismiss = menuState::hide,
 +                                        mediaItem = song.asMediaItem,
 +                                        onGoToAlbum = onAlbumClick
-                                     )
--                                },
--                                trailingContent = {
--                                    IconButton(
--                                        onClick = { textFieldState.setTextAndPlaceCursorAtEnd(text = suggestion) },
--                                        modifier = Modifier.rotate(225F)
--                                    ) {
--                                        Icon(
--                                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
--                                            contentDescription = null
--                                        )
--                                    }
--                                },
--                                colors = ListItemDefaults.colors(
--                                    containerColor = SearchBarDefaults.colors().containerColor
--                                )
--                            )
--                        }
--                    } ?: suggestionsResult?.exceptionOrNull()?.let {
--                        item {
--                            Box(
--                                modifier = Modifier.fillMaxSize()
--                            ) {
--                                Text(
--                                    text = "An error has occurred.",
--                                    style = MaterialTheme.typography.bodyLarge,
--                                    textAlign = TextAlign.Center,
--                                    modifier = Modifier
--                                        .align(Alignment.Center)
--                                        .alpha(Dimensions.mediumOpacity)
--                                )
++                                    )
 +                                }
                              }
 -                        }
