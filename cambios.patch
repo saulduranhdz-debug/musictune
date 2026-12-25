@@ -890,7 +890,7 @@ index d64f45e..cfc73b8 100644
          ) {
              val bottomPadding = animateDpAsState(
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
-index b3cd9ea..c6a2e43 100644
+index b3cd9ea..bb11529 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchScreen.kt
 @@ -1,5 +1,7 @@
@@ -911,16 +911,17 @@ index b3cd9ea..c6a2e43 100644
  import com.github.musicyou.LocalPlayerServiceBinder
  import com.github.musicyou.database
  import com.github.musicyou.enums.SongSortBy
-@@ -84,7 +87,7 @@ fun SearchScreen(
+@@ -84,7 +87,8 @@ fun SearchScreen(
      var searchText: String? by rememberSaveable { mutableStateOf(null) }
      var history: List<SearchQuery> by remember { mutableStateOf(emptyList()) }
      var librarySuggestion: Song? by remember { mutableStateOf(null) }
 -    var suggestionsResult: Result<List<String>?>? by remember { mutableStateOf(null) }
 +    var songs: List<Innertube.SongItem> by remember { mutableStateOf(emptyList()) }
++    var searchFailed by remember { mutableStateOf(false) }
  
      val binder = LocalPlayerServiceBinder.current
      val menuState = LocalMenuState.current
-@@ -120,6 +123,13 @@ fun SearchScreen(
+@@ -120,6 +124,13 @@ fun SearchScreen(
          )
      }
  
@@ -934,25 +935,40 @@ index b3cd9ea..c6a2e43 100644
      LaunchedEffect(textFieldState.text) {
          if (textFieldState.text.isNotEmpty()) {
              database.songs(SongSortBy.PlayTime, SortOrder.Descending).collect {
-@@ -142,10 +152,13 @@ fun SearchScreen(
+@@ -141,11 +152,28 @@ fun SearchScreen(
+         }
      }
  
++    // Reintenta si la búsqueda falla; conserva los resultados anteriores mientras tanto
      LaunchedEffect(textFieldState.text) {
 -        suggestionsResult = if (textFieldState.text.isNotEmpty()) {
 -            delay(duration = 200.milliseconds)
 -            Innertube.searchSuggestions(input = "${textFieldState.text}")
 -        } else null
-+        songs = if (textFieldState.text.isNotBlank()) {
-+            Innertube.searchPage(
-+                query = "${textFieldState.text}",
++        searchFailed = false
++        val input = "${textFieldState.text}"
++        if (input.isBlank()) {
++            songs = emptyList()
++            return@LaunchedEffect
++        }
++        repeat(4) { attempt ->
++            val result = Innertube.searchPage(
++                query = input,
 +                params = Innertube.SearchFilter.Song.value,
 +                fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
-+            )?.getOrNull()?.items?.distinctBy { it.key } ?: emptyList()
-+        } else emptyList()
++            )
++            if (result != null && result.isSuccess) {
++                songs = result.getOrNull()?.items?.distinctBy { it.key } ?: emptyList()
++                return@LaunchedEffect
++            }
++            delay(timeMillis = 700L * (attempt + 1))
++        }
++        songs = emptyList()
++        searchFailed = true
      }
  
      Scaffold(
-@@ -275,50 +288,25 @@ fun SearchScreen(
+@@ -275,50 +303,32 @@ fun SearchScreen(
                          )
                      }
  
@@ -967,6 +983,13 @@ index b3cd9ea..c6a2e43 100644
 -                                    Icon(
 -                                        imageVector = Icons.Outlined.Search,
 -                                        contentDescription = null
++                    if (searchFailed) item(key = "searchFailed") {
++                        Text(
++                            text = "No se pudo buscar. Revisa tu internet y vuelve a escribir.",
++                            modifier = Modifier.padding(16.dp)
++                        )
++                    }
++
 +                    items(items = songs, key = { it.key }) { song ->
 +                        SongItem(
 +                            song = song,
