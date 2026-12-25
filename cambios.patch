@@ -818,7 +818,7 @@ index 9c1914a..9349211 100644
  
      private fun createRendersFactory(): RenderersFactory {
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-index d5ea2bb..acc51ac 100644
+index d5ea2bb..6ad17fe 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 @@ -1,5 +1,20 @@
@@ -868,7 +868,7 @@ index d5ea2bb..acc51ac 100644
 -                    Text(text = stringResource(id = title))
 +                    Text(
 +                        text = titleText ?: stringResource(id = title),
-+                        color = if (titleText != null) Color.Gray else Color.Unspecified,
++                        color = if (titleText != null) Color.White else Color.Unspecified,
 +                        // El saludo siempre ocupa exactamente 2 líneas
 +                        fontSize = if (titleText != null) 22.sp else TextUnit.Unspecified,
 +                        softWrap = titleText == null,
@@ -1173,7 +1173,7 @@ index b5bd52d..fe30938 100644
                          destructiveAction = ActionInfo(
                              onClick = {
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
-index 17f0a50..6325185 100644
+index 17f0a50..64d4481 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
 @@ -104,6 +104,11 @@ fun QuickPicks(
@@ -1188,16 +1188,17 @@ index 17f0a50..6325185 100644
          openSearch = openSearch,
          openSettings = openSettings
      ) {
-@@ -134,7 +139,7 @@ fun QuickPicks(
+@@ -134,7 +139,8 @@ fun QuickPicks(
              ) {
                  viewModel.relatedPageResult?.getOrNull()?.let { related ->
                      Text(
 -                        text = stringResource(id = R.string.quick_picks),
 +                        text = "¿Qué vamos a escuchar hoy?",
++                        color = androidx.compose.ui.graphics.Color.Gray,
                          style = MaterialTheme.typography.titleMedium,
                          modifier = sectionTextModifier
                      )
-@@ -213,7 +218,7 @@ fun QuickPicks(
+@@ -213,7 +219,7 @@ fun QuickPicks(
                          }
                      }
  
@@ -1206,7 +1207,7 @@ index 17f0a50..6325185 100644
                          Spacer(modifier = Modifier.height(Dimensions.spacer))
  
                          Text(
-@@ -238,7 +243,7 @@ fun QuickPicks(
+@@ -238,7 +244,7 @@ fun QuickPicks(
                          }
                      }
  
