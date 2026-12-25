@@ -81,14 +81,16 @@ literal 0
 HcmV?d00001
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 713b31b..11c708a 100644
+index 713b31b..855d4d0 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -25,15 +25,17 @@
+@@ -25,15 +25,19 @@
          </intent>
      </queries>
  
 +    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++
++    <uses-permission android:name="android.permission.VIBRATE" />
 +
      <application
          android:name=".MainApplication"
@@ -171,12 +173,20 @@ index 099e70b..1727fad 100644
              val playerState = rememberStandardBottomSheetState(
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
 new file mode 100644
-index 0000000..1045200
+index 0000000..1cd06c7
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,185 @@
 +package com.github.musicyou.recognition
 +
++import com.github.musicyou.LocalPlayerServiceBinder
++import com.github.musicyou.database
++import com.github.musicyou.models.Song
++import com.github.musicyou.utils.forcePlay
++import com.github.musicyou.utils.asMediaItem
++import com.github.innertube.Innertube
++import com.github.innertube.requests.searchPage
++import com.github.innertube.utils.from
 +import android.Manifest
 +import android.annotation.SuppressLint
 +import android.content.pm.PackageManager
@@ -269,7 +279,9 @@ index 0000000..1045200
 +}
 +
 +@Composable
-+fun RecognizeButton(onResult: (String) -> Unit) {
++fun RecognizeButton() {
++    val binder = LocalPlayerServiceBinder.current
++    var found by remember { mutableStateOf<Innertube.SongItem?>(null) }
 +    val context = LocalContext.current
 +    val scope = rememberCoroutineScope()
 +    var job by remember { mutableStateOf<Job?>(null) }
@@ -283,7 +295,16 @@ index 0000000..1045200
 +                // Intenta con 5 segundos; si no basta, escucha 5 más
 +                val first = record()
 +                val query = identify(first) ?: identify(first + record())
-+                if (query == null) toast("No reconocí la canción") else onResult(query)
++                if (query == null) toast("No reconocí la canción")
++                else {
++                    // Busca la canción reconocida para poder reproducirla o guardarla
++                    found = Innertube.searchPage(
++                        query = query,
++                        params = Innertube.SearchFilter.Song.value,
++                        fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
++                    )?.getOrNull()?.items?.firstOrNull()
++                    if (found == null) toast("Reconocí \"$query\", pero no pude cargarla")
++                }
 +            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
@@ -304,6 +325,34 @@ index 0000000..1045200
 +        ) start() else permission.launch(Manifest.permission.RECORD_AUDIO)
 +    }) {
 +        Icon(Icons.Outlined.GraphicEq, contentDescription = "Reconocer música")
++    }
++
++    found?.let { song ->
++        AlertDialog(
++            onDismissRequest = { found = null },
++            title = { Text(song.info?.name ?: "") },
++            text = { Text(song.authors?.joinToString(separator = "") { it.name ?: "" } ?: "") },
++            confirmButton = {
++                TextButton(onClick = {
++                    binder?.stopRadio()
++                    binder?.player?.forcePlay(song.asMediaItem)
++                    binder?.setupRadio(song.info?.endpoint)
++                    found = null
++                }) { Text("Reproducir") }
++            },
++            dismissButton = {
++                TextButton(onClick = {
++                    val item = song.asMediaItem
++                    database.query {
++                        if (database.like(item.mediaId, System.currentTimeMillis()) == 0) {
++                            database.insert(item, Song::toggleLike)
++                        }
++                    }
++                    toast("Añadida a favoritos")
++                    found = null
++                }) { Text("Añadir a favoritos") }
++            }
++        )
 +    }
 +
 +    if (listening) AlertDialog(
@@ -731,12 +780,17 @@ index 9c1914a..a12ff8e 100644
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-index d5ea2bb..15804bc 100644
+index d5ea2bb..acc51ac 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-@@ -1,5 +1,15 @@
+@@ -1,5 +1,20 @@
  package com.github.musicyou.ui.components
  
++import androidx.compose.material3.LocalMinimumInteractiveComponentSize
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.unit.TextUnit
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
 +import com.github.musicyou.recognition.RecognizeButton
 +import androidx.compose.ui.graphics.Color
 +import android.content.ActivityNotFoundException
@@ -750,7 +804,7 @@ index d5ea2bb..15804bc 100644
  import androidx.annotation.StringRes
  import androidx.compose.foundation.layout.WindowInsets
  import androidx.compose.foundation.layout.fillMaxSize
-@@ -27,8 +37,18 @@ fun HomeScaffold(
+@@ -27,8 +42,18 @@ fun HomeScaffold(
      floatingActionButton: @Composable (() -> Unit) = {},
      openSearch: () -> Unit,
      openSettings: () -> Unit,
@@ -769,17 +823,22 @@ index d5ea2bb..15804bc 100644
      val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
  
      Scaffold(
-@@ -36,9 +56,30 @@ fun HomeScaffold(
+@@ -36,9 +61,35 @@ fun HomeScaffold(
          topBar = {
              TopAppBar(
                  title = {
 -                    Text(text = stringResource(id = title))
 +                    Text(
 +                        text = titleText ?: stringResource(id = title),
-+                        color = if (titleText != null) Color.Gray else Color.Unspecified
++                        color = if (titleText != null) Color.Gray else Color.Unspecified,
++                        // El saludo siempre ocupa exactamente 2 líneas
++                        fontSize = if (titleText != null) 22.sp else TextUnit.Unspecified,
++                        softWrap = titleText == null,
++                        maxLines = 2
 +                    )
                  },
                  actions = {
++                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
 +                    TooltipIconButton(
 +                        description = R.string.voice_search,
 +                        onClick = {
@@ -801,18 +860,22 @@ index d5ea2bb..15804bc 100644
                      TooltipIconButton(
                          description = R.string.search,
                          onClick = openSearch,
-@@ -46,6 +87,11 @@ fun HomeScaffold(
+@@ -46,12 +97,15 @@ fun HomeScaffold(
                          inTopBar = true
                      )
  
-+                    RecognizeButton { query ->
-+                        VoiceSearch.query = query
-+                        openSearch()
-+                    }
++                    RecognizeButton()
 +
                      TooltipIconButton(
                          description = R.string.settings,
                          onClick = openSettings,
+                         icon = Icons.Outlined.Settings,
+                         inTopBar = true
+                     )
++                    }
+                 },
+                 scrollBehavior = scrollBehavior
+             )
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/VoiceSearch.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/VoiceSearch.kt
 new file mode 100644
 index 0000000..a8b259d
@@ -1221,12 +1284,17 @@ index 8644bda..5e6892d 100644
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
-index 0000000..f3ee5cc
+index 0000000..35beaa8
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,469 @@
 +package com.github.musicyou.ui.screens.player
 +
++import android.os.Build
++import android.os.VibrationEffect
++import android.os.Vibrator
++import androidx.compose.ui.platform.LocalContext
++import kotlin.math.abs
 +import androidx.compose.runtime.rememberCoroutineScope
 +import com.github.innertube.requests.searchPage
 +import com.github.innertube.utils.from
@@ -1454,6 +1522,7 @@ index 0000000..f3ee5cc
 +                .padding(top = 56.dp, start = 30.dp, end = 30.dp, bottom = 12.dp)
 +        ) {
 +            var dragged by remember { mutableStateOf(0f) }
++            val vibrator = LocalContext.current.getSystemService(Vibrator::class.java)
 +            Box(
 +                modifier = Modifier
 +                    .weight(1f)
@@ -1462,8 +1531,14 @@ index 0000000..f3ee5cc
 +                        detectHorizontalDragGestures(
 +                            onDragStart = { dragged = 0f },
 +                            onDragEnd = {
-+                                if (dragged < -80.dp.toPx()) player.forceSeekToNext()
-+                                else if (dragged > 80.dp.toPx()) player.forceSeekToPrevious()
++                                if (abs(dragged) > 80.dp.toPx()) {
++                                    // Usa el motor directamente, aunque la vibración al tocar esté apagada
++                                    if (Build.VERSION.SDK_INT >= 26) vibrator?.vibrate(
++                                        VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE)
++                                    ) else @Suppress("DEPRECATION") vibrator?.vibrate(50)
++                                    if (dragged < 0) player.forceSeekToNext()
++                                    else player.forceSeekToPrevious()
++                                }
 +                            }
 +                        ) { _, amount -> dragged += amount }
 +                    },
