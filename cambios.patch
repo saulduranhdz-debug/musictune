@@ -123,7 +123,7 @@ index 099e70b..20a4aef 100644
          val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
          data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..3719fb4 100644
+index 9c1914a..f3c91b1 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 @@ -47,6 +47,7 @@ import androidx.media3.common.util.UnstableApi
@@ -134,19 +134,36 @@ index 9c1914a..3719fb4 100644
  import androidx.media3.datasource.ResolvingDataSource
  import androidx.media3.datasource.cache.Cache
  import androidx.media3.datasource.cache.CacheDataSource
-@@ -140,6 +141,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -140,6 +141,44 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      private lateinit var mediaSession: MediaSession
      private lateinit var cache: SimpleCache
      private lateinit var player: ExoPlayer
 +    private val ringBuffer = RingBuffer<Pair<String, Uri>?>(2) { null }
 +    private var forbiddenMediaId: String? = null
 +    private var forbiddenRetries = 0
++    private var skippedInARow = 0
++
++    override fun onIsPlayingChanged(isPlaying: Boolean) {
++        if (isPlaying) skippedInARow = 0
++    }
++
++    // Salta a la siguiente canción; se detiene tras 5 fallos seguidos (p. ej. sin internet)
++    private fun skipAfterError() {
++        if (skippedInARow >= 5 || !player.hasNextMediaItem()) return
++        skippedInARow++
++        player.seekToNextMediaItem()
++        player.prepare()
++        player.play()
++    }
 +
 +    // Si YouTube rechaza el enlace (403), pide uno nuevo y reintenta hasta 2 veces
 +    override fun onPlayerError(error: PlaybackException) {
 +        var cause: Throwable? = error.cause
 +        while (cause != null && cause !is HttpDataSource.InvalidResponseCodeException) cause = cause.cause
-+        if ((cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode != 403) return
++        if ((cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode != 403) {
++            skipAfterError()
++            return
++        }
 +
 +        val mediaId = player.currentMediaItem?.mediaId
 +        if (mediaId != forbiddenMediaId) {
@@ -157,12 +174,12 @@ index 9c1914a..3719fb4 100644
 +            ringBuffer.append(null)
 +            ringBuffer.append(null)
 +            player.prepare()
-+        }
++        } else skipAfterError()
 +    }
  
      private val stateBuilder
          get() = PlaybackState.Builder()
-@@ -808,14 +830,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -808,14 +847,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  DefaultHttpDataSource.Factory()
                      .setConnectTimeoutMs(16000)
                      .setReadTimeoutMs(8000)
@@ -178,7 +195,7 @@ index 9c1914a..3719fb4 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,7 +846,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,7 +863,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -400,10 +417,10 @@ index 41e9741..dc45662 100644
              mutableStateOf(false)
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
-index 0000000..a81b566
+index 0000000..1963e5a
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,420 @@
 +package com.github.musicyou.ui.screens.player
 +
 +import androidx.compose.animation.AnimatedContent
@@ -562,6 +579,7 @@ index 0000000..a81b566
 +        object : Player.Listener {
 +            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
 +                mediaItem = item
++                error = player.playerError
 +            }
 +
 +            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
