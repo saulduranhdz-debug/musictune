@@ -249,7 +249,7 @@ index 9c1914a..a12ff8e 100644
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-index d5ea2bb..9e3725c 100644
+index d5ea2bb..9af07e8 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 @@ -1,5 +1,13 @@
@@ -266,8 +266,11 @@ index d5ea2bb..9e3725c 100644
  import androidx.annotation.StringRes
  import androidx.compose.foundation.layout.WindowInsets
  import androidx.compose.foundation.layout.fillMaxSize
-@@ -29,6 +37,15 @@ fun HomeScaffold(
+@@ -27,8 +35,18 @@ fun HomeScaffold(
+     floatingActionButton: @Composable (() -> Unit) = {},
+     openSearch: () -> Unit,
      openSettings: () -> Unit,
++    titleText: String? = null,
      content: @Composable (() -> Unit)
  ) {
 +    val context = LocalContext.current
@@ -282,8 +285,12 @@ index d5ea2bb..9e3725c 100644
      val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
  
      Scaffold(
-@@ -39,6 +56,24 @@ fun HomeScaffold(
-                     Text(text = stringResource(id = title))
+@@ -36,9 +54,27 @@ fun HomeScaffold(
+         topBar = {
+             TopAppBar(
+                 title = {
+-                    Text(text = stringResource(id = title))
++                    Text(text = titleText ?: stringResource(id = title))
                  },
                  actions = {
 +                    TooltipIconButton(
@@ -424,10 +431,22 @@ index 723dcfa..190ca54 100644
              route = Routes.Playlists,
              resourceId = R.string.playlists,
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
-index 17f0a50..c630eb6 100644
+index 17f0a50..bd2826d 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/home/QuickPicks.kt
-@@ -213,7 +213,7 @@ fun QuickPicks(
+@@ -104,6 +104,11 @@ fun QuickPicks(
+ 
+     HomeScaffold(
+         title = R.string.quick_picks,
++        titleText = "¡Hola!\n" + when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
++            in 5..11 -> "Buenos días"
++            in 12..18 -> "Buenas tardes"
++            else -> "Buenas noches"
++        },
+         openSearch = openSearch,
+         openSettings = openSettings
+     ) {
+@@ -213,7 +218,7 @@ fun QuickPicks(
                          }
                      }
  
@@ -436,7 +455,7 @@ index 17f0a50..c630eb6 100644
                          Spacer(modifier = Modifier.height(Dimensions.spacer))
  
                          Text(
-@@ -238,7 +238,7 @@ fun QuickPicks(
+@@ -238,7 +243,7 @@ fun QuickPicks(
                          }
                      }
  
