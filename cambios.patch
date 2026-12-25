@@ -249,12 +249,13 @@ index 9c1914a..a12ff8e 100644
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-index d5ea2bb..9af07e8 100644
+index d5ea2bb..ebda0c0 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/components/HomeScaffold.kt
-@@ -1,5 +1,13 @@
+@@ -1,5 +1,14 @@
  package com.github.musicyou.ui.components
  
++import androidx.compose.ui.graphics.Color
 +import android.content.ActivityNotFoundException
 +import android.content.Intent
 +import android.speech.RecognizerIntent
@@ -266,7 +267,7 @@ index d5ea2bb..9af07e8 100644
  import androidx.annotation.StringRes
  import androidx.compose.foundation.layout.WindowInsets
  import androidx.compose.foundation.layout.fillMaxSize
-@@ -27,8 +35,18 @@ fun HomeScaffold(
+@@ -27,8 +36,18 @@ fun HomeScaffold(
      floatingActionButton: @Composable (() -> Unit) = {},
      openSearch: () -> Unit,
      openSettings: () -> Unit,
@@ -285,12 +286,15 @@ index d5ea2bb..9af07e8 100644
      val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
  
      Scaffold(
-@@ -36,9 +54,27 @@ fun HomeScaffold(
+@@ -36,9 +55,30 @@ fun HomeScaffold(
          topBar = {
              TopAppBar(
                  title = {
 -                    Text(text = stringResource(id = title))
-+                    Text(text = titleText ?: stringResource(id = title))
++                    Text(
++                        text = titleText ?: stringResource(id = title),
++                        color = if (titleText != null) Color.Gray else Color.Unspecified
++                    )
                  },
                  actions = {
 +                    TooltipIconButton(
