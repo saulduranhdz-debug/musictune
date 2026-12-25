@@ -1020,6 +1020,19 @@ index b3cd9ea..c6a2e43 100644
                      }
                  }
              }
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/settings/SettingsScreen.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/settings/SettingsScreen.kt
+index 0ca7d1a..42a5b6d 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/settings/SettingsScreen.kt
+@@ -79,7 +79,7 @@ fun SettingsScreen(
+                 .padding(paddingValues)
+                 .padding(bottom = playerPadding)
+         ) {
+-            SettingsSection.entries.forEachIndexed { index, section ->
++            SettingsSection.entries.filter { it != SettingsSection.About }.forEachIndexed { index, section ->
+                 ListItem(
+                     headlineContent = {
+                         Text(text = stringResource(id = section.resourceId))
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt b/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt
 index 3d75bd4..27dbb5a 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/styling/Theme.kt
