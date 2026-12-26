@@ -1013,8 +1013,8 @@ index 9c1914a..711f795 100644
 +                    .setBufferDurationsMs(
 +                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
 +                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-+                        250, // inicio inmediato
-+                        1_000
++                        100, // inicio inmediato
++                        100 // tras un corte, reanuda en cuanto llega audio
 +                    )
 +                    .build()
 +            )
