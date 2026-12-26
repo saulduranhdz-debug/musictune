@@ -186,14 +186,149 @@ index 12c252f..5b97182 100644
      @Query("SELECT loudnessDb FROM Format WHERE songId = :songId")
      fun loudnessDb(songId: String): Flow<Float?>
  
-diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
+diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt b/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt
 new file mode 100644
-index 0000000..f85ab4b
+index 0000000..66bc490
 --- /dev/null
-+++ b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
-@@ -0,0 +1,202 @@
++++ b/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt
+@@ -0,0 +1,125 @@
 +package com.github.musicyou.recognition
 +
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.layout.size
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.withFrameMillis
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.StrokeCap
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.graphics.drawscope.rotate
++import androidx.compose.ui.graphics.drawscope.scale
++import androidx.compose.ui.unit.dp
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.min
++import kotlin.math.sin
++
++/** Micrófono que se dibuja solo y después muestra un aro de ondas. */
++@Composable
++fun ListeningMic(modifier: Modifier = Modifier) {
++    var seconds by remember { mutableFloatStateOf(0f) }
++
++    LaunchedEffect(Unit) {
++        val start = withFrameMillis { it }
++        while (true) withFrameMillis { seconds = (it - start) / 1000f }
++    }
++
++    Canvas(modifier = modifier.size(200.dp)) {
++        // Todo se dibuja sobre una cuadrícula de 200 x 200
++        val unit = size.minDimension / 200f
++        val white = Color.White
++        val width = 4f * unit
++        val line = Stroke(width = width, cap = StrokeCap.Round)
++        fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
++        fun progress(from: Float, length: Float) = ((seconds - from) / length).coerceIn(0f, 1f)
++
++        // Base
++        val base = progress(0f, 0.3f)
++        if (base > 0f) drawLine(
++            white, point(100f - 18f * base, 142f), point(100f + 18f * base, 142f),
++            width, StrokeCap.Round
++        )
++
++        // Soporte
++        val stem = progress(0.3f, 0.2f)
++        if (stem > 0f) drawLine(
++            white, point(100f, 142f), point(100f, 142f - 22f * stem), width, StrokeCap.Round
++        )
++
++        // Arco
++        val cup = progress(0.5f, 0.35f)
++        if (cup > 0f) drawArc(
++            color = white,
++            startAngle = 180f,
++            sweepAngle = -180f * cup,
++            useCenter = false,
++            topLeft = point(70f, 60f),
++            size = Size(60f * unit, 60f * unit),
++            style = line
++        )
++
++        // Cápsula: aparece creciendo y se balancea
++        val grow = progress(0.85f, 0.45f)
++        if (grow > 0f) {
++            val since = seconds - 0.85f
++            val tilt = 12f * sin(since * 9f) * exp(-since * 1.6f)
++            val pivot = point(100f, 75f)
++
++            rotate(degrees = tilt, pivot = pivot) {
++                scale(scale = grow, pivot = pivot) {
++                    drawRoundRect(
++                        color = white,
++                        topLeft = point(86f, 46f),
++                        size = Size(28f * unit, 58f * unit),
++                        cornerRadius = CornerRadius(14f * unit),
++                        style = line
++                    )
++                    listOf(82f, 89f, 96f).forEach { y ->
++                        drawLine(white, point(87f, y), point(113f, y), 2.5f * unit)
++                    }
++                }
++            }
++        }
++
++        // Aro con ondas
++        val ring = progress(1.4f, 0.5f)
++        if (ring > 0f) {
++            val ticks = 150
++            val turn = 2f * PI.toFloat()
++
++            for (i in 0 until ticks) {
++                val angle = turn * i / ticks
++                var wave = 0f
++                for (k in 0 until 4) {
++                    val center = k * turn / 4f + 0.6f + seconds * (if (k % 2 == 0) 0.35f else -0.25f)
++                    var distance = abs(angle - center) % turn
++                    distance = min(distance, turn - distance)
++                    wave += exp(-distance * distance * 18f) * abs(sin(seconds * 4f + k * 1.7f))
++                }
++                val inner = 80f
++                val outer = inner + 2f + 16f * min(wave, 1f) * ring
++                val dx = cos(angle)
++                val dy = sin(angle)
++
++                drawLine(
++                    color = white.copy(alpha = 0.8f * ring),
++                    start = point(100f + inner * dx, 100f + inner * dy),
++                    end = point(100f + outer * dx, 100f + outer * dy),
++                    strokeWidth = 1.5f * unit
++                )
++            }
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
+new file mode 100644
+index 0000000..eb7312a
+--- /dev/null
++++ b/app/src/main/kotlin/com/github/musicyou/recognition/RecognizeButton.kt
+@@ -0,0 +1,217 @@
++package com.github.musicyou.recognition
++
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.Alignment
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.size
 +import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.ui.Modifier
@@ -390,8 +525,19 @@ index 0000000..f85ab4b
 +        onDismissRequest = {},
 +        containerColor = Color.Black,
 +        confirmButton = { TextButton(onClick = { job?.cancel(); listening = false }) { Text("Cancelar") } },
-+        title = { Text("Escuchando...", color = Color.White) },
-+        text = { Text("Identificando la música a tu alrededor", color = Color.Gray) }
++        title = {
++            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
++                ListeningMic()
++            }
++        },
++        text = {
++            Text(
++                text = "Identificando la música a tu alrededor",
++                color = Color.Gray,
++                textAlign = TextAlign.Center,
++                modifier = Modifier.fillMaxWidth()
++            )
++        }
 +    )
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/ShazamSignatureGenerator.kt b/app/src/main/kotlin/com/github/musicyou/recognition/ShazamSignatureGenerator.kt
