@@ -18,7 +18,17 @@ jobs:
           find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i -E 's|[a-zA-Z0-9_-]+/MusicYou|saulduranhdz-debug/musictune|gi' {} +
           
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon      
+      - name: Firmar APK
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KS_B64" | base64 -d > /tmp/k.jks
+          SIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          for APK in src/app/build/outputs/apk/debug/*.apk; do
+            $SIGNER sign --ks /tmp/k.jks --ks-key-alias musictune --ks-pass env:KS_PASS "$APK"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Music-Tune
