@@ -119,7 +119,7 @@ index 713b31b..2a189dc 100644
          android:theme="@style/Theme.App.Starting"
          tools:targetApi="35">
 diff --git a/app/src/main/kotlin/com/github/musicyou/MainActivity.kt b/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
-index 099e70b..1727fad 100644
+index 099e70b..d989102 100644
 --- a/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/MainActivity.kt
 @@ -1,5 +1,15 @@
@@ -155,7 +155,7 @@ index 099e70b..1727fad 100644
 +            statusBarStyle = SystemBarStyle.dark(0),
 +            navigationBarStyle = SystemBarStyle.dark(0)
 +        )
- 
++
 +        // Primer arranque: activa normalización y saltar silencios antes de dibujar la interfaz
 +        val settings = getSharedPreferences("preferences", MODE_PRIVATE)
 +        if (!settings.getBoolean("mtAudioDefaults", false)) {
@@ -165,7 +165,7 @@ index 099e70b..1727fad 100644
 +                .putBoolean("mtAudioDefaults", true)
 +                .commit()
 +        }
-+
+ 
          val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
          data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
  
@@ -852,7 +852,7 @@ index 0000000..fe97432
 +    }
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..711f795 100644
+index 9c1914a..c6e6357 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 @@ -1,5 +1,15 @@
@@ -989,7 +989,10 @@ index 9c1914a..711f795 100644
  
      private val binder = Binder()
  
-@@ -235,7 +306,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -232,10 +303,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+ 
+         createNotificationChannel()
+ 
 +        // Activados de fábrica; respeta lo que el usuario ya haya elegido
 +        listOf(volumeNormalizationKey, com.github.musicyou.utils.skipSilenceKey)
 +            .filterNot { preferences.contains(it) }
@@ -1003,7 +1006,7 @@ index 9c1914a..711f795 100644
          isInvincibilityEnabled = preferences.getBoolean(isInvincibilityEnabledKey, false)
          isShowingThumbnailInLockscreen =
              preferences.getBoolean(isShowingThumbnailInLockscreenKey, false)
-@@ -275,6 +346,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -275,6 +351,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  true
              )
              .setUsePlatformDiagnostics(false)
@@ -1021,7 +1024,7 @@ index 9c1914a..711f795 100644
              .build()
  
          player.repeatMode = when {
-@@ -288,6 +370,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -288,6 +375,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
          player.addAnalyticsListener(PlaybackStatsListener(false, this))
  
          maybeRestorePlayerQueue()
@@ -1030,7 +1033,7 @@ index 9c1914a..711f795 100644
  
          mediaSession = MediaSession(baseContext, "PlayerService")
          mediaSession.setCallback(SessionCallback(player))
-@@ -329,6 +413,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -329,6 +418,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      override fun onDestroy() {
          maybeSavePlayerQueue()
  
@@ -1041,7 +1044,7 @@ index 9c1914a..711f795 100644
          preferences.unregisterOnSharedPreferenceChangeListener(this)
  
          player.removeListener(this)
-@@ -341,8 +429,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -341,8 +434,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
          mediaSession.release()
          cache.release()
  
@@ -1050,7 +1053,7 @@ index 9c1914a..711f795 100644
          super.onDestroy()
      }
  
-@@ -390,6 +476,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -390,6 +481,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
          mediaItemState.update { mediaItem }
@@ -1058,7 +1061,7 @@ index 9c1914a..711f795 100644
  
          maybeRecoverPlaybackError()
          maybeNormalizeVolume()
-@@ -406,9 +493,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -406,9 +498,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
          }
      }
  
@@ -1073,7 +1076,7 @@ index 9c1914a..711f795 100644
          }
      }
  
-@@ -472,9 +564,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -472,9 +569,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  position = if (index == mediaItemIndex) mediaItemPosition else null
              )
          }.let { queuedMediaItems ->
@@ -1086,7 +1089,7 @@ index 9c1914a..711f795 100644
              }
          }
      }
-@@ -483,8 +575,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -483,8 +580,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
          if (!isPersistentQueueEnabled) return
  
          database.query {
@@ -1096,7 +1099,7 @@ index 9c1914a..711f795 100644
  
              if (queuedSong.isEmpty()) return@query
  
-@@ -505,41 +597,158 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -505,41 +602,158 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  )
                  player.prepare()
  
@@ -1275,7 +1278,7 @@ index 9c1914a..711f795 100644
      private fun maybeShowSongCoverInLockScreen() {
          val bitmap =
              if (isAtLeastAndroid13 || isShowingThumbnailInLockscreen) bitmapProvider.bitmap else null
-@@ -687,7 +896,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -687,7 +901,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                      sharedPreferences.getBoolean(key, isPersistentQueueEnabled)
              }
  
@@ -1287,7 +1290,7 @@ index 9c1914a..711f795 100644
  
              resumePlaybackWhenDeviceConnectedKey -> maybeResumePlaybackWhenDeviceConnected()
  
-@@ -804,18 +1016,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -804,18 +1021,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createCacheDataSource(): DataSource.Factory {
          return CacheDataSource.Factory().setCache(cache).apply {
@@ -1319,7 +1322,7 @@ index 9c1914a..711f795 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,10 +1045,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,10 +1050,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -1336,7 +1339,7 @@ index 9c1914a..711f795 100644
                          }?.mapCatching { body ->
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
-@@ -852,6 +1077,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -852,6 +1082,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                                              }
                                      }
  
@@ -1348,7 +1351,7 @@ index 9c1914a..711f795 100644
                                      database.query {
                                          mediaItem?.let(database::insert)
  
-@@ -898,6 +1128,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -898,6 +1133,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createMediaSourceFactory(): MediaSource.Factory {
          return DefaultMediaSourceFactory(createDataSourceFactory(), DefaultExtractorsFactory())
@@ -1359,7 +1362,7 @@ index 9c1914a..711f795 100644
      }
  
      private fun createRendersFactory(): RenderersFactory {
-@@ -907,7 +1141,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -907,7 +1146,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              )
              .setAudioProcessorChain(
                  DefaultAudioProcessorChain(
@@ -1368,7 +1371,7 @@ index 9c1914a..711f795 100644
                      SilenceSkippingAudioProcessor(2_000_000, 0.01f, 2_000_000, 0, 256),
                      SonicAudioProcessor()
                  )
-@@ -916,13 +1150,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -916,13 +1155,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
          return RenderersFactory { handler: Handler?, _, audioListener: AudioRendererEventListener?, _, _ ->
              arrayOf(
@@ -2781,6 +2784,135 @@ index 09c5e4e..713682d 100644
                  )
              ) {
                  SongItem(
+diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
+index b0cde44..426514a 100644
+--- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
++++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
+@@ -1,6 +1,7 @@
+ package com.github.musicyou.ui.screens.search
+ 
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -14,13 +15,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+ import androidx.compose.foundation.lazy.grid.items
+ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+ import androidx.compose.material3.Text
++import androidx.compose.material3.Button
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.draw.alpha
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextAlign
+@@ -35,6 +40,8 @@ import com.github.musicyou.ui.components.ShimmerHost
+ import com.github.musicyou.ui.styling.Dimensions
+ import com.github.musicyou.viewmodels.ItemsPageViewModel
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.withTimeoutOrNull
+ import kotlinx.coroutines.withContext
+ 
+ @Composable
+@@ -65,27 +72,43 @@ fun <T : Innertube.Item> ItemsPage(
+         }
+     }
+ 
+-    LaunchedEffect(shouldLoadMore, updatedItemsPageProvider) {
+-        if (!shouldLoadMore) return@LaunchedEffect
++    var errorName by remember(tag) { mutableStateOf<String?>(null) }
++
++    LaunchedEffect(tag, shouldLoadMore, updatedItemsPageProvider) {
++        if (!shouldLoadMore || errorName != null) return@LaunchedEffect
+         val currentItemsPageProvider = updatedItemsPageProvider ?: return@LaunchedEffect
+ 
+-        withContext(Dispatchers.IO) {
+-            currentItemsPageProvider(itemsPage?.continuation)
+-        }?.onSuccess {
+-            if (it == null) {
+-                if (itemsPage == null) {
+-                    viewModel.setItems(
+-                        tag = tag,
+-                        items = Innertube.ItemsPage(items = null, continuation = null)
+-                    )
++        var lastError = "Tiempo agotado"
++
++        // Máximo 5 segundos en total, con hasta 3 intentos si la petición falla
++        val loaded = withTimeoutOrNull(5_000L) {
++            for (attempt in 1..3) {
++                val result = withContext(Dispatchers.IO) {
++                    currentItemsPageProvider(itemsPage?.continuation)
+                 }
+-            } else {
+-                viewModel.setItems(
+-                    tag = tag,
+-                    items = itemsPage + it
+-                )
++
++                if (result != null && result.isSuccess) {
++                    val page = result.getOrNull()
++                    if (page != null) {
++                        viewModel.setItems(tag = tag, items = itemsPage + page)
++                    } else if (itemsPage == null) {
++                        viewModel.setItems(
++                            tag = tag,
++                            items = Innertube.ItemsPage(items = null, continuation = null)
++                        )
++                    }
++                    return@withTimeoutOrNull true
++                }
++
++                result?.exceptionOrNull()?.let { lastError = it.javaClass.simpleName }
++                if (attempt < 3) delay(500L)
+             }
++            false
+         }
++
++        if (loaded == true) return@LaunchedEffect
++
++        errorName = lastError
+     }
+ 
+     LazyVerticalGrid(
+@@ -131,7 +154,28 @@ fun <T : Innertube.Item> ItemsPage(
+             }
+         }
+ 
+-        if (itemsPage == null || itemsPage.continuation != null) {
++        if (errorName != null) {
++            item(
++                key = "error",
++                span = { GridItemSpan(maxCurrentLineSpan) }
++            ) {
++                Column(
++                    horizontalAlignment = Alignment.CenterHorizontally,
++                    modifier = Modifier
++                        .padding(horizontal = 16.dp, vertical = 32.dp)
++                        .fillMaxWidth()
++                ) {
++                    Text(
++                        text = "No se pudo cargar ($errorName)",
++                        textAlign = TextAlign.Center
++                    )
++                    Spacer(modifier = Modifier.height(12.dp))
++                    Button(onClick = { errorName = null }) {
++                        Text(text = "Reintentar")
++                    }
++                }
++            }
++        } else if (itemsPage == null || itemsPage.continuation != null) {
+             val isFirstLoad = itemsPage?.items.isNullOrEmpty()
+ 
+             items(
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchResults.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchResults.kt
 index 1c4aa38..2030074 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/SearchResults.kt
