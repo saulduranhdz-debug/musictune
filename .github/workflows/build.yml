@@ -14,6 +14,7 @@ jobs:
           unzip -q MusicTune-codigo.zip -d src
           cd src
           find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i 's/MusicYou_Backup/MusicTune_Backup/g; s/MusicYou_/MusicTune_/g; s/Music You/MusicTune/g' {} +
+        find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i -E 's|[a-zA-Z0-9_-]+/MusicYou|saulduranhdz-debug/musictune|gi' {} +
           
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
