@@ -2,7 +2,10 @@
 
 **MusicTune** es un reproductor y cliente de música para Android moderno, ligero y sin anuncios, diseñado con Material Design para ofrecer una experiencia fluida y personalizable.
 
-[![Descargar última versión](https://shields.io)](https://github.com)
+[![Descargar APK](https://img.shields.io/badge/Descargar-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/saulduranhdz-debug/musictune/releases/latest)
+
+
+
 
 ---
 
