@@ -146,7 +146,7 @@ index 099e70b..1727fad 100644
  import androidx.activity.enableEdgeToEdge
  import androidx.compose.animation.AnimatedVisibility
  import androidx.compose.animation.slideInVertically
-@@ -85,12 +96,34 @@ class MainActivity : ComponentActivity() {
+@@ -85,12 +96,44 @@ class MainActivity : ComponentActivity() {
      override fun onCreate(savedInstanceState: Bundle?) {
          installSplashScreen()
          super.onCreate(savedInstanceState)
@@ -156,6 +156,16 @@ index 099e70b..1727fad 100644
 +            navigationBarStyle = SystemBarStyle.dark(0)
 +        )
  
++        // Primer arranque: activa normalización y saltar silencios antes de dibujar la interfaz
++        val settings = getSharedPreferences("preferences", MODE_PRIVATE)
++        if (!settings.getBoolean("mtAudioDefaults", false)) {
++            settings.edit()
++                .putBoolean("volumeNormalization", true)
++                .putBoolean("skipSilence", true)
++                .putBoolean("mtAudioDefaults", true)
++                .commit()
++        }
++
          val launchedFromNotification = intent?.extras?.getBoolean("expandPlayerBottomSheet") == true
          data = intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
  
@@ -979,7 +989,12 @@ index 9c1914a..711f795 100644
  
      private val binder = Binder()
  
-@@ -235,7 +306,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -235,7 +306,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
++        // Activados de fábrica; respeta lo que el usuario ya haya elegido
++        listOf(volumeNormalizationKey, com.github.musicyou.utils.skipSilenceKey)
++            .filterNot { preferences.contains(it) }
++            .forEach { preferences.edit().putBoolean(it, true).apply() }
++
          preferences.registerOnSharedPreferenceChangeListener(this)
  
          val preferences = preferences
