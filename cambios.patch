@@ -855,7 +855,7 @@ index 0000000..fe97432
 +    }
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
-index 9c1914a..9fb2df5 100644
+index 9c1914a..054c26b 100644
 --- a/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/service/PlayerService.kt
 @@ -1,5 +1,15 @@
@@ -1092,7 +1092,17 @@ index 9c1914a..9fb2df5 100644
          }
      }
  
-@@ -472,9 +573,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -453,7 +554,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+         radio?.let { radio ->
+             if (player.mediaItemCount - player.currentMediaItemIndex <= 3) {
+                 coroutineScope.launch(Dispatchers.Main) {
+-                    player.addMediaItems(radio.process())
++                    // Un fallo de red al pedir más canciones no debe cerrar la app
++                    runCatching { radio.process() }.getOrNull()?.let(player::addMediaItems)
+                 }
+             }
+         }
+@@ -472,9 +574,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  position = if (index == mediaItemIndex) mediaItemPosition else null
              )
          }.let { queuedMediaItems ->
@@ -1105,7 +1115,7 @@ index 9c1914a..9fb2df5 100644
              }
          }
      }
-@@ -483,8 +584,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -483,8 +585,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
          if (!isPersistentQueueEnabled) return
  
          database.query {
@@ -1115,7 +1125,7 @@ index 9c1914a..9fb2df5 100644
  
              if (queuedSong.isEmpty()) return@query
  
-@@ -505,41 +606,158 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -505,41 +607,158 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                  )
                  player.prepare()
  
@@ -1162,14 +1172,14 @@ index 9c1914a..9fb2df5 100644
 +    private val restartOutput = Runnable {
 +        if (player.isPlaying) player.seekTo(player.currentPosition)
 +    }
-+
+ 
+-        if (loudnessEnhancer == null) {
+-            loudnessEnhancer = LoudnessEnhancer(player.audioSessionId)
 +    // Al conectar o quitar audífonos o Bluetooth la salida puede quedarse muda
 +    private fun watchAudioOutputs() {
 +        val callback = object : AudioDeviceCallback() {
 +            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = restart()
- 
--        if (loudnessEnhancer == null) {
--            loudnessEnhancer = LoudnessEnhancer(player.audioSessionId)
++
 +            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = restart()
 +
 +            private fun restart() {
@@ -1236,15 +1246,7 @@ index 9c1914a..9fb2df5 100644
 +                    playingSince = now
 +                    player.seekTo(newPosition)
 +                }
- 
--        player.currentMediaItem?.mediaId?.let { songId ->
--            volumeNormalizationJob?.cancel()
--            volumeNormalizationJob = coroutineScope.launch(Dispatchers.Main) {
--                database.loudnessDb(songId).cancellable().collectLatest { loudnessDb ->
--                    try {
--                        loudnessEnhancer?.setTargetGain(-((loudnessDb ?: 0f) * 100).toInt() + 500)
--                        loudnessEnhancer?.enabled = true
--                    } catch (_: Exception) {
++
 +                if (!wantsToPlay || id == null) continue
 +
 +                if (now - since > if (state == Player.STATE_READY) 3_000L else patience) {
@@ -1257,7 +1259,15 @@ index 9c1914a..9fb2df5 100644
 +                        player.prepare()
 +                    } else player.seekTo(newPosition)
 +                }
-+
+ 
+-        player.currentMediaItem?.mediaId?.let { songId ->
+-            volumeNormalizationJob?.cancel()
+-            volumeNormalizationJob = coroutineScope.launch(Dispatchers.Main) {
+-                database.loudnessDb(songId).cancellable().collectLatest { loudnessDb ->
+-                    try {
+-                        loudnessEnhancer?.setTargetGain(-((loudnessDb ?: 0f) * 100).toInt() + 500)
+-                        loudnessEnhancer?.enabled = true
+-                    } catch (_: Exception) {
 +                val nextIndex = player.nextMediaItemIndex
 +                if (state == Player.STATE_READY && nextIndex != C.INDEX_UNSET &&
 +                    prefetchJob?.isActive != true
@@ -1294,7 +1304,7 @@ index 9c1914a..9fb2df5 100644
      private fun maybeShowSongCoverInLockScreen() {
          val bitmap =
              if (isAtLeastAndroid13 || isShowingThumbnailInLockscreen) bitmapProvider.bitmap else null
-@@ -687,7 +905,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -687,7 +906,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                      sharedPreferences.getBoolean(key, isPersistentQueueEnabled)
              }
  
@@ -1306,7 +1316,7 @@ index 9c1914a..9fb2df5 100644
  
              resumePlaybackWhenDeviceConnectedKey -> maybeResumePlaybackWhenDeviceConnected()
  
-@@ -804,18 +1025,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -804,18 +1026,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createCacheDataSource(): DataSource.Factory {
          return CacheDataSource.Factory().setCache(cache).apply {
@@ -1338,7 +1348,7 @@ index 9c1914a..9fb2df5 100644
  
          return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
              val videoId = dataSpec.key ?: error("A key must be set")
-@@ -825,10 +1054,18 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -825,10 +1055,18 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              } else {
                  when (videoId) {
                      ringBuffer.getOrNull(0)?.first -> dataSpec.withUri(ringBuffer.getOrNull(0)!!.second)
@@ -1358,7 +1368,7 @@ index 9c1914a..9fb2df5 100644
                          }?.mapCatching { body ->
                              if (body.videoDetails?.videoId != videoId) {
                                  throw VideoIdMismatchException()
-@@ -852,6 +1089,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -852,20 +1090,30 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                                              }
                                      }
  
@@ -1368,9 +1378,40 @@ index 9c1914a..9fb2df5 100644
 +                                    )
 +
                                      database.query {
-                                         mediaItem?.let(database::insert)
+-                                        mediaItem?.let(database::insert)
+-
+-                                        database.insert(
+-                                            Format(
+-                                                songId = videoId,
+-                                                itag = format.itag,
+-                                                mimeType = format.mimeType,
+-                                                bitrate = format.bitrate,
+-                                                loudnessDb = body.playerConfig?.audioConfig?.normalizedLoudnessDb,
+-                                                contentLength = format.contentLength,
+-                                                lastModified = format.lastModified
++                                        // Al adelantar rápido la canción puede ya no estar en la cola
++                                        // ni en la base: sin esto, ese error cierra la app
++                                        try {
++                                            mediaItem?.let(database::insert)
++
++                                            database.insert(
++                                                Format(
++                                                    songId = videoId,
++                                                    itag = format.itag,
++                                                    mimeType = format.mimeType,
++                                                    bitrate = format.bitrate,
++                                                    loudnessDb = body.playerConfig?.audioConfig?.normalizedLoudnessDb,
++                                                    contentLength = format.contentLength,
++                                                    lastModified = format.lastModified
++                                                )
+                                             )
+-                                        )
++                                        } catch (_: SQLException) {
++                                        }
+                                     }
  
-@@ -898,6 +1140,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+                                     format.url
+@@ -898,6 +1146,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
      private fun createMediaSourceFactory(): MediaSource.Factory {
          return DefaultMediaSourceFactory(createDataSourceFactory(), DefaultExtractorsFactory())
@@ -1381,7 +1422,7 @@ index 9c1914a..9fb2df5 100644
      }
  
      private fun createRendersFactory(): RenderersFactory {
-@@ -907,7 +1153,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -907,7 +1159,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
              )
              .setAudioProcessorChain(
                  DefaultAudioProcessorChain(
@@ -1390,7 +1431,7 @@ index 9c1914a..9fb2df5 100644
                      SilenceSkippingAudioProcessor(2_000_000, 0.01f, 2_000_000, 0, 256),
                      SonicAudioProcessor()
                  )
-@@ -916,13 +1162,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
+@@ -916,13 +1168,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
  
          return RenderersFactory { handler: Handler?, _, audioListener: AudioRendererEventListener?, _, _ ->
              arrayOf(
