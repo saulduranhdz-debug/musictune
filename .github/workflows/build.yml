@@ -13,6 +13,8 @@ jobs:
       - run: |
           unzip -q MusicTune-codigo.zip -d src
           cd src
+          find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i 's/MusicYou_Backup/MusicTune_Backup/g; s/MusicYou_/MusicTune_/g; s/Music You/MusicTune/g' {} +
+          
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
