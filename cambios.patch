@@ -2804,7 +2804,7 @@ index 09c5e4e..713682d 100644
              ) {
                  SongItem(
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
-index b0cde44..426514a 100644
+index b0cde44..06d4e53 100644
 --- a/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/search/ItemsPage.kt
 @@ -1,6 +1,7 @@
@@ -2842,7 +2842,7 @@ index b0cde44..426514a 100644
  import kotlinx.coroutines.withContext
  
  @Composable
-@@ -65,27 +72,43 @@ fun <T : Innertube.Item> ItemsPage(
+@@ -65,27 +72,46 @@ fun <T : Innertube.Item> ItemsPage(
          }
      }
  
@@ -2865,11 +2865,13 @@ index b0cde44..426514a 100644
 -                    )
 +        var lastError = "Tiempo agotado"
 +
-+        // Máximo 5 segundos en total, con hasta 3 intentos si la petición falla
++        // Máximo 5 segundos en total; si un intento no responde, se abre otra conexión
 +        val loaded = withTimeoutOrNull(5_000L) {
 +            for (attempt in 1..3) {
-+                val result = withContext(Dispatchers.IO) {
-+                    currentItemsPageProvider(itemsPage?.continuation)
++                val result = withTimeoutOrNull(if (attempt == 1) 2_000L else 5_000L) {
++                    withContext(Dispatchers.IO) {
++                        currentItemsPageProvider(itemsPage?.continuation)
++                    }
                  }
 -            } else {
 -                viewModel.setItems(
@@ -2891,7 +2893,8 @@ index b0cde44..426514a 100644
 +                }
 +
 +                result?.exceptionOrNull()?.let { lastError = it.javaClass.simpleName }
-+                if (attempt < 3) delay(500L)
++                withContext(Dispatchers.IO) { Innertube.resetConnections() }
++                if (attempt < 3) delay(200L)
              }
 +            false
          }
@@ -2902,7 +2905,7 @@ index b0cde44..426514a 100644
      }
  
      LazyVerticalGrid(
-@@ -131,7 +154,28 @@ fun <T : Innertube.Item> ItemsPage(
+@@ -131,7 +157,28 @@ fun <T : Innertube.Item> ItemsPage(
              }
          }
  
@@ -5522,6 +5525,34 @@ index 6347cac..a885d13 100644
      implementation(projects.ktorClientBrotli)
      implementation(libs.ktor.client.core)
      implementation(libs.ktor.client.okhttp)
+diff --git a/innertube/src/main/kotlin/com/github/innertube/Innertube.kt b/innertube/src/main/kotlin/com/github/innertube/Innertube.kt
+index 2d26a9a..fb39bac 100644
+--- a/innertube/src/main/kotlin/com/github/innertube/Innertube.kt
++++ b/innertube/src/main/kotlin/com/github/innertube/Innertube.kt
+@@ -17,9 +17,23 @@ import com.github.innertube.models.Thumbnail
+ import kotlinx.serialization.json.Json
+ 
+ object Innertube {
++    private val connectionPool = okhttp3.ConnectionPool()
++
++    // Descarta las conexiones guardadas para que el siguiente intento abra una nueva
++    fun resetConnections() = connectionPool.evictAll()
++
+     val client = HttpClient(OkHttp) {
+         expectSuccess = true
+ 
++        engine {
++            config {
++                connectionPool(connectionPool)
++                connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
++                // Detecta conexiones muertas (por ejemplo al cambiar de wifi a datos)
++                pingInterval(5, java.util.concurrent.TimeUnit.SECONDS)
++            }
++        }
++
+         install(ContentNegotiation) {
+             json(Json {
+                 ignoreUnknownKeys = true
 diff --git a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt b/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
 index 15db1fa..339e74b 100644
 --- a/innertube/src/main/kotlin/com/github/innertube/models/Context.kt
