@@ -1617,21 +1617,24 @@ index 0000000..a8b259d
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/components/VoiceSearchButton.kt b/app/src/main/kotlin/com/github/musicyou/ui/components/VoiceSearchButton.kt
 new file mode 100644
-index 0000000..fd891cf
+index 0000000..8431b38
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/components/VoiceSearchButton.kt
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,137 @@
 +package com.github.musicyou.ui.components
 +
 +import com.github.musicyou.recognition.ListeningMic
-+import androidx.compose.ui.window.DialogProperties
-+import androidx.compose.ui.window.Dialog
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.Alignment
-+import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.clickable
-+import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.semantics.clearAndSetSemantics
++import androidx.compose.ui.text.style.TextAlign
 +import android.Manifest
 +import android.content.Intent
 +import android.content.pm.PackageManager
@@ -1726,21 +1729,34 @@ index 0000000..fd891cf
 +        inTopBar = true
 +    )
 +
-+    // Solo el micrófono animado; se cancela al tocar la pantalla
-+    if (recognizer != null) Dialog(
++    // Mismo recuadro que "Identificar música", sin letras visibles
++    if (recognizer != null) AlertDialog(
 +        onDismissRequest = { stop() },
-+        properties = DialogProperties(usePlatformDefaultWidth = false)
-+    ) {
-+        Box(
-+            modifier = Modifier
-+                .fillMaxSize()
-+                .background(Color.Black)
-+                .clickable { stop() },
-+            contentAlignment = Alignment.Center
-+        ) {
-+            ListeningMic()
++        containerColor = Color.Black,
++        // Invisibles: solo reservan el espacio para que el recuadro mida lo mismo
++        confirmButton = {
++            TextButton(
++                onClick = {},
++                enabled = false,
++                modifier = Modifier.alpha(0f).clearAndSetSemantics {}
++            ) { Text("Cancelar") }
++        },
++        title = {
++            Box(
++                modifier = Modifier.fillMaxWidth().clickable { stop() },
++                contentAlignment = Alignment.Center
++            ) {
++                ListeningMic()
++            }
++        },
++        text = {
++            Text(
++                text = "Identificando la música a tu alrededor",
++                textAlign = TextAlign.Center,
++                modifier = Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}
++            )
 +        }
-+    }
++    )
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/items/ItemContainer.kt b/app/src/main/kotlin/com/github/musicyou/ui/items/ItemContainer.kt
 index 90f5e85..e3a4c09 100644
@@ -2155,10 +2171,10 @@ index 8644bda..5e6892d 100644
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
 new file mode 100644
-index 0000000..1733726
+index 0000000..12e5db0
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/ModernPlayer.kt
-@@ -0,0 +1,503 @@
+@@ -0,0 +1,521 @@
 +package com.github.musicyou.ui.screens.player
 +
 +import android.os.Build
@@ -2176,6 +2192,12 @@ index 0000000..1733726
 +import androidx.compose.animation.ContentTransform
 +import androidx.compose.animation.SizeTransform
 +import androidx.compose.animation.core.LinearEasing
++import androidx.compose.animation.core.RepeatMode
++import androidx.compose.animation.core.animateFloat
++import androidx.compose.animation.core.infiniteRepeatable
++import androidx.compose.animation.core.rememberInfiniteTransition
++import androidx.compose.ui.composed
++import androidx.compose.ui.graphics.graphicsLayer
 +import androidx.compose.animation.core.animateDp
 +import androidx.compose.animation.core.animateDpAsState
 +import androidx.compose.animation.core.animateFloatAsState
@@ -2545,7 +2567,8 @@ index 0000000..1733726
 +                    },
 +                    color = gray,
 +                    style = style,
-+                    letterSpacing = 2.sp
++                    letterSpacing = 2.sp,
++                    modifier = if (playing && !(buffering && slowLoading)) Modifier.blink() else Modifier
 +                )
 +                Text(
 +                    text = if (duration != C.TIME_UNSET) "-" + formatAsDuration((duration - (scrubbing ?: position)).coerceAtLeast(0)) else "--:--",
@@ -2661,6 +2684,17 @@ index 0000000..1733726
 +    IconButton(onClick = onClick, modifier = Modifier.size(size.dp)) {
 +        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size.dp))
 +    }
++}
++
++/** Parpadeo continuo: se desvanece y vuelve a aparecer. */
++private fun Modifier.blink(): Modifier = composed {
++    val alpha by rememberInfiniteTransition(label = "blink").animateFloat(
++        initialValue = 1f,
++        targetValue = 0.1f,
++        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
++        label = "blinkAlpha"
++    )
++    graphicsLayer { this.alpha = alpha }
 +}
 diff --git a/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt b/app/src/main/kotlin/com/github/musicyou/ui/screens/player/Player.kt
 index a712435..1802e7a 100644
