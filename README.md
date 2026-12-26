@@ -15,7 +15,7 @@
 * **Reproducción en segundo plano:** Sigue escuchando música con la pantalla apagada o mientras usas otras aplicaciones.
 * **Descargas y modo sin conexión:** Guarda tus pistas favoritas para reproducirlas cuando no tengas internet.
 * **Letras sincronizadas:** Visualiza la letra de las canciones en tiempo real mientras se reproducen.
-* **Interfaz moderna:** Diseño limpio con temas adaptables (modo claro y oscuro) e indicador de reproducción activa.
+* **Interfaz moderna:** Diseño limpio e indicador de reproducción activa.
 * **Copias de seguridad:** Exporta e importa tu biblioteca, historial y listas fácilmente.
 * **Actualizaciones integradas:** Recibe avisos dentro de la aplicación cada vez que se publique una nueva versión.
 
