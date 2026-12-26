@@ -208,10 +208,10 @@ index 12c252f..5b97182 100644
  
 diff --git a/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt b/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt
 new file mode 100644
-index 0000000..66bc490
+index 0000000..0907a14
 --- /dev/null
 +++ b/app/src/main/kotlin/com/github/musicyou/recognition/ListeningMic.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,128 @@
 +package com.github.musicyou.recognition
 +
 +import androidx.compose.foundation.Canvas
@@ -259,49 +259,52 @@ index 0000000..66bc490
 +        fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
 +        fun progress(from: Float, length: Float) = ((seconds - from) / length).coerceIn(0f, 1f)
 +
-+        // Base
-+        val base = progress(0f, 0.3f)
-+        if (base > 0f) drawLine(
-+            white, point(100f - 18f * base, 142f), point(100f + 18f * base, 142f),
-+            width, StrokeCap.Round
-+        )
++        // Solo el micrófono a 3/4 de su tamaño; el aro y el recuadro no cambian
++        scale(scale = 0.75f, pivot = point(100f, 100f)) {
++            // Base
++            val base = progress(0f, 0.3f)
++            if (base > 0f) drawLine(
++                white, point(100f - 18f * base, 142f), point(100f + 18f * base, 142f),
++                width, StrokeCap.Round
++            )
 +
-+        // Soporte
-+        val stem = progress(0.3f, 0.2f)
-+        if (stem > 0f) drawLine(
-+            white, point(100f, 142f), point(100f, 142f - 22f * stem), width, StrokeCap.Round
-+        )
++            // Soporte
++            val stem = progress(0.3f, 0.2f)
++            if (stem > 0f) drawLine(
++                white, point(100f, 142f), point(100f, 142f - 22f * stem), width, StrokeCap.Round
++            )
 +
-+        // Arco
-+        val cup = progress(0.5f, 0.35f)
-+        if (cup > 0f) drawArc(
-+            color = white,
-+            startAngle = 180f,
-+            sweepAngle = -180f * cup,
-+            useCenter = false,
-+            topLeft = point(70f, 60f),
-+            size = Size(60f * unit, 60f * unit),
-+            style = line
-+        )
++            // Arco
++            val cup = progress(0.5f, 0.35f)
++            if (cup > 0f) drawArc(
++                color = white,
++                startAngle = 180f,
++                sweepAngle = -180f * cup,
++                useCenter = false,
++                topLeft = point(70f, 60f),
++                size = Size(60f * unit, 60f * unit),
++                style = line
++            )
 +
-+        // Cápsula: aparece creciendo y se balancea
-+        val grow = progress(0.85f, 0.45f)
-+        if (grow > 0f) {
-+            val since = seconds - 0.85f
-+            val tilt = 12f * sin(since * 9f) * exp(-since * 1.6f)
-+            val pivot = point(100f, 75f)
++            // Cápsula: aparece creciendo y se balancea
++            val grow = progress(0.85f, 0.45f)
++            if (grow > 0f) {
++                val since = seconds - 0.85f
++                val tilt = 12f * sin(since * 9f) * exp(-since * 1.6f)
++                val pivot = point(100f, 75f)
 +
-+            rotate(degrees = tilt, pivot = pivot) {
-+                scale(scale = grow, pivot = pivot) {
-+                    drawRoundRect(
-+                        color = white,
-+                        topLeft = point(86f, 46f),
-+                        size = Size(28f * unit, 58f * unit),
-+                        cornerRadius = CornerRadius(14f * unit),
-+                        style = line
-+                    )
-+                    listOf(82f, 89f, 96f).forEach { y ->
-+                        drawLine(white, point(87f, y), point(113f, y), 2.5f * unit)
++                rotate(degrees = tilt, pivot = pivot) {
++                    scale(scale = grow, pivot = pivot) {
++                        drawRoundRect(
++                            color = white,
++                            topLeft = point(86f, 46f),
++                            size = Size(28f * unit, 58f * unit),
++                            cornerRadius = CornerRadius(14f * unit),
++                            style = line
++                        )
++                        listOf(82f, 89f, 96f).forEach { y ->
++                            drawLine(white, point(87f, y), point(113f, y), 2.5f * unit)
++                        }
 +                    }
 +                }
 +            }
