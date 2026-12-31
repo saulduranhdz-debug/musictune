@@ -35,8 +35,8 @@ jobs:
           $SIGNER rotate --out /tmp/lineage --old-signer $OLD --new-signer $NEW
           for APK in src/app/build/outputs/apk/release/*.apk; do
             $SIGNER sign $OLD --next-signer $NEW --lineage /tmp/lineage --rotation-min-sdk-version 28 "$APK"
-            $SIGNER verify --print-certs "$APK" | grep -E "certificate DN|SHA-256"
-            $SIGNER lineage --in "$APK" --print-certs | grep -E "DN|SHA-256"
+            $SIGNER verify --print-certs "$APK" | grep -E "certificate DN|SHA-1|SHA-256"
+            $SIGNER lineage --in "$APK" --print-certs | grep -E "DN|SHA-1|SHA-256"
           done
       - uses: actions/upload-artifact@v4
         with:
