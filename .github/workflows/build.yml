@@ -11,7 +11,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: |
-          unzip -q MusicTune-codigo.zip -d src
+          unzip -q MusicTune-sesion.zip -d src
+          
           cd src
           find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i 's/MusicYou_Backup/MusicTune_Backup/g; s/MusicYou_/MusicTune_/g; s/Music You/MusicTune/g' {} +
         
