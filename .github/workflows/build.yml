@@ -20,6 +20,9 @@ jobs:
           
           
           cd src
+          F=innertube/src/main/kotlin/com/github/innertube/Innertube.kt
+          grep -q Inet4Address $F || sed -i '/ connectionPool(connectionPool)/a\                dns(object : okhttp3.Dns { override fun lookup(hostname: String): List<java.net.InetAddress> { val all = okhttp3.Dns.SYSTEM.lookup(hostname); return all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all } } })' $F
+          grep -n Inet4Address $F
           find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i 's/MusicYou_Backup/MusicTune_Backup/g; s/MusicYou_/MusicTune_/g; s/Music You/MusicTune/g' {} +
         
           find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) -exec sed -i -E 's|[a-zA-Z0-9_-]+/MusicYou|saulduranhdz-debug/musictune|gi' {} +
