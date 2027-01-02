@@ -11,7 +11,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: |
-        LATEST_ZIP=$(git log -1 --pretty=format: --name-only -- "*.zip" | head -n 1)
+          LATEST_ZIP=$(git log -1 --pretty=format: --name-only -- "*.zip" | head -n 1)
           [ -z "$LATEST_ZIP" ] && LATEST_ZIP=$(ls -t *.zip | head -n 1)
           unzip -q "$LATEST_ZIP" -d src
           
